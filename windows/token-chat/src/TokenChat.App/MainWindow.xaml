@@ -50,6 +50,8 @@
             <local:AnalyticsView x:Name="Analytics" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
             <!-- a Unity session's Editor: scene image, hierarchy, inspector (the row's glyph) -->
             <local:EditorView x:Name="Editor" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
+            <!-- the sidebar's organogram row: projects, masters, delegates and the manager on one page -->
+            <local:OrgView x:Name="Org" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
 
             <!-- no session open, or "+": recent folders over the content area, below the caption -->
             <local:StartView x:Name="Start" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>

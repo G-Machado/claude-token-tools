@@ -68,6 +68,20 @@
             <MenuItem Header="fold every group" Click="OnFoldAll"/>
             <MenuItem Header="unfold every group" Click="OnUnfoldAll"/>
         </ContextMenu>
+        <!-- a row pinned above the sessions (analytics, organogram): its Content is the label -->
+        <ControlTemplate x:Key="PinnedRow" TargetType="ToggleButton">
+            <Border x:Name="B" Margin="6,1" Padding="9,5,10,6" CornerRadius="5" Background="Transparent" Cursor="Hand">
+                <TextBlock Text="{TemplateBinding Content}" FontSize="12" FontWeight="SemiBold"/>
+            </Border>
+            <ControlTemplate.Triggers>
+                <Trigger SourceName="B" Property="IsMouseOver" Value="True">
+                    <Setter TargetName="B" Property="Background" Value="{StaticResource Ghost}"/>
+                </Trigger>
+                <Trigger Property="IsChecked" Value="True">
+                    <Setter TargetName="B" Property="Background" Value="{StaticResource Sel}"/>
+                </Trigger>
+            </ControlTemplate.Triggers>
+        </ControlTemplate>
     </UserControl.Resources>
 
     <Grid>
@@ -142,23 +156,12 @@
             <Border Height="1" Background="{StaticResource Line}"/>
             <!-- pinned above the sessions: the chat area shows cycles side by side instead of a chat -->
             <ToggleButton x:Name="AnalyticsRow" Foreground="{StaticResource Text}" Margin="0,4,0,0" Click="OnAnalytics"
-                          ToolTip="cycles side by side: output, growth, cache, $ and budget class">
-                <ToggleButton.Template>
-                    <ControlTemplate TargetType="ToggleButton">
-                        <Border x:Name="B" Margin="6,1" Padding="9,5,10,6" CornerRadius="5" Background="Transparent" Cursor="Hand">
-                            <TextBlock Text="analytics" FontSize="12" FontWeight="SemiBold"/>
-                        </Border>
-                        <ControlTemplate.Triggers>
-                            <Trigger SourceName="B" Property="IsMouseOver" Value="True">
-                                <Setter TargetName="B" Property="Background" Value="{StaticResource Ghost}"/>
-                            </Trigger>
-                            <Trigger Property="IsChecked" Value="True">
-                                <Setter TargetName="B" Property="Background" Value="{StaticResource Sel}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
-                    </ControlTemplate>
-                </ToggleButton.Template>
-            </ToggleButton>
+                          ToolTip="cycles side by side: output, growth, cache, $ and budget class" Content="analytics"
+                          Template="{StaticResource PinnedRow}"/>
+            <!-- the organogram: manager, projects, sessions, delegates and parked strands on one page -->
+            <ToggleButton x:Name="OrgRow" Foreground="{StaticResource Text}" Click="OnOrg"
+                          ToolTip="projects, masters, delegates and the manager: live state, cost, parked, inbox" Content="organogram"
+                          Template="{StaticResource PinnedRow}"/>
         </StackPanel>
 
         <ListBox x:Name="List" Grid.Row="3" Background="Transparent" BorderThickness="0" Padding="0,4,0,8"
@@ -290,6 +293,11 @@
                                 <Button Content="&#9635;" Style="{StaticResource Glyph}" FontSize="11" Padding="6,0,0,0"
                                         ToolTip="Unity Editor: scene, hierarchy, inspector" Click="OnEditorRow"
                                         Visibility="{Binding IsUnity, Converter={StaticResource Shown}}"/>
+                                <!-- the pinned manager session: always open, kept warm -->
+                                <Border Style="{StaticResource Pill}" Background="{StaticResource Green}" Margin="8,0,0,0"
+                                        Visibility="{Binding IsManager, Converter={StaticResource Shown}}" ToolTip="manager session: pinned, kept live">
+                                    <TextBlock Text="MGR" Foreground="{StaticResource Card}" Style="{StaticResource Fig}" FontSize="9" FontWeight="Bold"/>
+                                </Border>
                                 <!-- master plan mode: a master's M and its delegates and asks -->
                                 <Border Style="{StaticResource Pill}" Background="{StaticResource Blue}" Margin="8,0,0,0"
                                         Visibility="{Binding IsMaster, Converter={StaticResource Shown}}" ToolTip="master session">

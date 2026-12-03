@@ -72,6 +72,10 @@ public partial class SidebarView : UserControl
 
     void OnNew(object sender, RoutedEventArgs e) => NewSession?.Invoke();
     void OnAnalytics(object sender, RoutedEventArgs e) => ShowAnalytics?.Invoke();
+
+    /// <summary>The pinned organogram row: MainWindow swaps the chat for the organogram view.</summary>
+    public event Action? ShowOrg;
+    void OnOrg(object sender, RoutedEventArgs e) => ShowOrg?.Invoke();
     void OnCloseRow(object sender, RoutedEventArgs e) { if (ItemOf(sender)?.Tab is { } tab) CloseSession?.Invoke(tab); }
 
     /// <summary>A Unity session's glyph: MainWindow swaps the chat for that project's Editor view.</summary>

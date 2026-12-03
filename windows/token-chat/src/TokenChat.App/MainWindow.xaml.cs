@@ -13,6 +13,7 @@ public partial class MainWindow : Window
     /// <summary>This window's sessions, in the sidebar's order: each after the last of its project.</summary>
     readonly ObservableCollection<SessionTab> _tabs = [];
     readonly Sidebar _sidebar;
+    readonly ManagerHost _manager;
     readonly Updater _updater;
     // the session whose row the sidebar should select once its rebuild has the row (a new one is shown before that)
     SessionTab? _syncTo;
@@ -35,6 +36,18 @@ public partial class MainWindow : Window
             return tab;
         };
         remote.CloseTab = CloseSession;
+        // the pinned manager tab: opened in the background (selected only into an empty window), after the launch request,
+        // so a restore's manager tab is found rather than doubled
+        _manager = new ManagerHost(_tabs, (dir, prompt) =>
+        {
+            var tab = Create(dir, null, false, null, null, prompt);
+            _tabs.Insert(0, tab);
+            if (Current is null) Select(tab);
+            _ = tab.StartAsync();
+            return tab;
+        }, CloseSession, text => Side.Say(text), Dispatcher);
+        Loaded += (_, _) => Dispatcher.BeginInvoke(_manager.Start, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
+        Closed += (_, _) => _manager.Stop();
         _sidebar.Refreshed += SyncSidebar;
         Side.List.ItemsSource = _sidebar.Items;
         Side.Model = _sidebar;
@@ -52,8 +65,18 @@ public partial class MainWindow : Window
         };
         Side.NewSession += ShowStart;
         Side.ShowAnalytics += ShowAnalytics;
+        Side.ShowOrg += ShowOrg;
+        Org.Bind(_sidebar);
+        Org.SelectTab += Select;
+        Org.Unpark += Unpark;
+        Org.ShowParked += () => Side.ParkedBox.IsChecked = true;
         Side.OpenEditor += ShowEditor;
-        Side.CloseSession += CloseSession;
+        Side.CloseSession += t =>
+        {
+            if (_manager.Holds(t) && MessageBox.Show(this, "Close the manager? It will not reopen until TokenChat restarts.",
+                    "token-chat", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+            CloseSession(t);
+        };
         SessionTab.ShowRequested += t => { if (_tabs.Contains(t)) Select(t); };
         PreviewKeyDown += (_, e) =>
         {
@@ -89,8 +112,10 @@ public partial class MainWindow : Window
         Start.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
+        Org.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Visible;
         Side.AnalyticsRow.IsChecked = false;
+        Side.OrgRow.IsChecked = false;
         _syncTo = tab;
         SyncSidebar();
     }
@@ -99,8 +124,10 @@ public partial class MainWindow : Window
     void ShowAnalytics()
     {
         Side.AnalyticsRow.IsChecked = true;
+        Side.OrgRow.IsChecked = false;
         Analytics.Visibility = Visibility.Visible;
         Editor.Visibility = Visibility.Collapsed;
+        Org.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed; // the view has no ground of its own: the chat would show through
         Start.Visibility = Visibility.Collapsed;
         _syncTo = null;
@@ -116,8 +143,26 @@ public partial class MainWindow : Window
         Editor.Visibility = Visibility.Visible;
         Chat.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Collapsed;
+        Org.Visibility = Visibility.Collapsed;
         Start.Visibility = Visibility.Collapsed;
         Side.AnalyticsRow.IsChecked = false;
+        Side.OrgRow.IsChecked = false;
+        _syncTo = null;
+        _syncing = true;
+        Side.List.SelectedItem = null;
+        _syncing = false;
+    }
+
+    /// <summary>The organogram row: like analytics, no session row stays selected.</summary>
+    void ShowOrg()
+    {
+        Side.OrgRow.IsChecked = true;
+        Side.AnalyticsRow.IsChecked = false;
+        Org.Visibility = Visibility.Visible;
+        Analytics.Visibility = Visibility.Collapsed;
+        Editor.Visibility = Visibility.Collapsed;
+        Chat.Visibility = Visibility.Collapsed;
+        Start.Visibility = Visibility.Collapsed;
         _syncTo = null;
         _syncing = true;
         Side.List.SelectedItem = null;
@@ -248,6 +293,7 @@ public partial class MainWindow : Window
     /// goes; one that has not ended its turn in 2 minutes is closed anyway.</summary>
     void HandOver(SessionTab prev, SessionTab tab)
     {
+        _manager.HandedOver(prev, tab);
         while (prev.Items.Count > 0 && prev.Items[0] is SegmentItem earlier)
         {
             prev.Items.RemoveAt(0);
@@ -351,6 +397,7 @@ public partial class MainWindow : Window
     {
         var at = _tabs.IndexOf(tab);
         if (at < 0) return;
+        _manager.Closing(tab);
         _tabs.Remove(tab);
         if (Current == tab)
         {

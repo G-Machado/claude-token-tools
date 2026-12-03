@@ -60,6 +60,8 @@ public sealed class SidebarItem(object key) : INotifyPropertyChanged
     /// <summary>Master plan mode: a master's row carries an M and its summary ("2 delegates · 1 ask"); a delegate's dot
     /// shows running / asking (waiting on the master) / done / unlocked.</summary>
     public bool IsMaster { get; private set; }
+    /// <summary>The pinned manager session (tokenchat-manager.json): its group leads and its row carries a pin.</summary>
+    public bool IsManager { get; private set; }
     public string MasterSummary { get; private set; } = "";
     public string DelegateState { get; private set; } = "";
 
@@ -73,11 +75,11 @@ public sealed class SidebarItem(object key) : INotifyPropertyChanged
 
     internal void Set(string name, string project, Brush? brush, string state, FooterRow? row, JsonObject? session, string group,
         int depth = 0, int children = 0, bool childrenFolded = false, bool reported = false,
-        bool master = false, string masterSummary = "", string delegateState = "")
+        bool master = false, string masterSummary = "", string delegateState = "", bool manager = false)
     {
         (Name, Project, ProjectBrush, State, Row, Session, Group) = (name, project, brush, state, row, session, group);
         (Depth, Children, ChildrenFolded, Reported) = (depth, children, childrenFolded, reported);
-        (IsMaster, MasterSummary, DelegateState) = (master, masterSummary, delegateState);
+        (IsMaster, MasterSummary, DelegateState, IsManager) = (master, masterSummary, delegateState, manager);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null)); // every binding re-reads
     }
 
@@ -157,7 +159,7 @@ public sealed class Sidebar
     {
         if (e.PropertyName is nameof(SessionTab.Row) or nameof(SessionTab.State) or nameof(SessionTab.Waiting)
             or nameof(SessionTab.IsMaster) or nameof(SessionTab.MasterSummary) or nameof(SessionTab.DelegateState)
-            or nameof(SessionTab.HandedFrom) or nameof(SessionTab.AutoTitle)) Schedule();
+            or nameof(SessionTab.HandedFrom) or nameof(SessionTab.AutoTitle) or nameof(SessionTab.IsManager)) Schedule();
     }
 
     /// <summary>Every tab sets its Row on its own clock and the feed lands on a pool thread: one rebuild per burst.</summary>
@@ -181,7 +183,8 @@ public sealed class Sidebar
         var kids = _tabs.Where(parents.ContainsKey).ToLookup(t => parents[t]);
         IEnumerable<SessionTab> Below(SessionTab t) => kids[t].SelectMany(c => Below(c).Prepend(c));
         var want = new List<(object Key, Action<SidebarItem> Set)>();
-        foreach (var g in _tabs.Where(t => !parents.ContainsKey(t)).GroupBy(GroupOf))
+        // the pinned manager's group leads; the rest keep their order (OrderBy is stable)
+        foreach (var g in _tabs.Where(t => !parents.ContainsKey(t)).GroupBy(GroupOf).OrderBy(g => g.Any(t => t.IsManager) ? 0 : 1))
         {
             var first = g.First();
             var named = g.Key.StartsWith('#');
@@ -209,7 +212,7 @@ public sealed class Sidebar
                 var reported = t.SessionId is { } rs && _reported.Contains(rs);
                 want.Add((t, i => i.Set(nick.Length > 0 ? nick : t.Title, nick.Length > 0 ? t.Title : "", t.ProjectBrush,
                     waiting ? "waiting" : t.State, t.Row, s, named ? name : "", depth, children.Count, shut, reported,
-                    t.IsMaster, t.MasterSummary, t.DelegateState)));
+                    t.IsMaster, t.MasterSummary, t.DelegateState, t.IsManager)));
                 if (!shut) foreach (var c in children) Emit(c, depth + 1);
             }
         }
@@ -343,4 +346,57 @@ public sealed class Sidebar
     }
 
     static string Str(JsonObject? o, string k) => SidebarItem.Str(o, k);
+
+    /// <summary>The organogram's inputs: this window's tabs with the feed's numbers, the parked strands and the manager's
+    /// inbox. Keyed back to the tabs so a click can select one; a tab with no session id yet gets a stand-in key.</summary>
+    public (OrgTree Tree, IReadOnlyDictionary<string, SessionTab> Tabs) Org(IReadOnlySet<string>? expanded = null)
+    {
+        var feed = SessionTab.Feed.Value.Snapshot;
+        var parents = ParentTabs();
+        var tabs = new Dictionary<string, SessionTab>(StringComparer.OrdinalIgnoreCase);
+        static string Id(SessionTab t) => t.SessionId ?? "tab-" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(t);
+        var age = feed is null ? 0 : (int)Math.Floor((DateTimeOffset.UtcNow - feed.Generated).TotalMinutes);
+        var sessions = new List<OrgSession>();
+        foreach (var t in _tabs)
+        {
+            JsonObject? s = null;
+            if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
+            var nick = t.AutoTitle ?? Str(s, "nick");
+            var cost = s?["cost"] as JsonObject;
+            var id = Id(t);
+            tabs[id] = t;
+            sessions.Add(new OrgSession(id, nick.Length > 0 ? nick : t.Title, t.Options.WorkingDirectory,
+                parents.TryGetValue(t, out var p) ? Id(p) : null, t.IsManager, t.IsMaster, t.IsLive,
+                OrgModel.StatusOf(t.State, t.Waiting, t.AsksMaster, t.DelegateState, t.Exited), SidebarItem.Num(s, "context_k"),
+                s?["cache_left_min"] is null ? -1 : Math.Max(0, (int)SidebarItem.Num(s, "cache_left_min") - age),
+                SidebarItem.Num(cost, "total"), SidebarItem.Num(cost, "usd")));
+        }
+        var parked = Parked.Select(c => new OrgParked(c.Project, c.Topic, c.Cwd, c.AgeMin)).ToList();
+        var totals = new OrgTotals(SidebarItem.Num(feed?.Overall, "spend_day"), SidebarItem.Num(feed?.Constants, "day_cap"),
+            SidebarItem.Num(feed?.Overall, "spend_7d"));
+        var cfg = ManagerConfig.Load(ManagerConfig.DefaultPath);
+        int? inbox = null;
+        if (cfg is not null)
+            try { inbox = Directory.Exists(cfg.Inbox) ? ManagerTab.InboxCount(Directory.GetFiles(cfg.Inbox)) : 0; }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
+        var comments = cfg is null ? [] : OrgComment.Load(cfg.Inbox, DateTime.Now);
+        return (OrgModel.Build(sessions, parked, totals, cfg?.Cwd, inbox, comments, expanded), tabs);
+    }
+
+    /// <summary>A comment on an organogram card: a note in the manager's inbox, read by its next idle /ingest. False when
+    /// there is no manager config or the note could not be written.</summary>
+    public bool Comment(OrgNode n, string text)
+    {
+        if (string.IsNullOrWhiteSpace(text) || ManagerConfig.Load(ManagerConfig.DefaultPath) is not { } cfg) return false;
+        var project = n.Kind switch
+        {
+            OrgKind.Manager => cfg.Project,
+            OrgKind.Project => n.Title,
+            _ => n.Cwd.Length > 0 ? System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(n.Cwd.Replace('/', '\\'))) : "",
+        };
+        try { OrgComment.Write(cfg.Inbox, project, n.Key, n.Title, n.Cwd, text, DateTime.Now); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
+        Schedule();
+        return true;
+    }
 }

@@ -175,6 +175,13 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     /// for the turn's end.</summary>
     public bool Busy => !_exitNoted && !_disposed && (State == "working" || Waiting || Queued.Count > 0);
 
+    /// <summary>claude's process has gone (exit or crash) while the tab stays open.</summary>
+    public bool Exited => _exitNoted;
+
+    /// <summary>The pinned manager tab (<see cref="ManagerHost"/> sets it): first in the sidebar, its close asks first.</summary>
+    public bool IsManager { get => _isManager; set => Set(ref _isManager, value); }
+    bool _isManager;
+
     /// <summary>A reopened tab's link to its master and its lock, which a --resume has no /unpark prompt to read from.</summary>
     public void RestoreDelegate(string? topic, string? masterSid, bool locked)
     {
