@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Dark window from the first frame (no white flash before Compose draws); card colour #1E1F22 -->
+    <style name="Theme.TokenChat" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/splash</item>
+    </style>
+    <color name="splash">#1E1F22</color>
+</resources>

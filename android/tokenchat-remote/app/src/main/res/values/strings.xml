@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_description">Plan usage and running sessions on the home PC</string>
+    <string name="tile_label">Needs you</string>
+    <string name="shortcut_new">New session</string>
+    <string name="shortcut_new_long">New session on the PC</string>
+    <string name="shortcut_needs_long">Open what needs you</string>
+</resources>

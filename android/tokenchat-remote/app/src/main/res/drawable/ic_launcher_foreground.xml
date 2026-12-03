@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Launcher foreground: blue chat bubble, three text lines shortening like a draining context bar, green "live" dot. Content stays inside the 66dp safe circle. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#FF5B9BE6" android:pathData="M39,34H67A9,9 0,0 1,76,43V59A9,9 0,0 1,67,68H48L36,78L38,68H39A9,9 0,0 1,30,59V43A9,9 0,0 1,39,34Z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M40,41H66A2,2 0,0 1,66,45H40A2,2 0,0 1,40,41ZM40,49H60A2,2 0,0 1,60,53H40A2,2 0,0 1,40,49ZM40,57H50A2,2 0,0 1,50,61H40A2,2 0,0 1,40,57Z" />
+    <path android:fillColor="#FF1E1F22" android:pathData="M65.5,36a8.5,8.5 0,1 0,17 0a8.5,8.5 0,1 0,-17 0Z" />
+    <path android:fillColor="#FF5FB86A" android:pathData="M68,36a6,6 0,1 0,12 0a6,6 0,1 0,-12 0Z" />
+</vector>

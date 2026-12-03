@@ -88,7 +88,8 @@
   #main { display:flex; flex-direction:column; min-width:0; min-height:0; }
   #top { display:none; align-items:center; gap:.6em; padding:.4em .6em; border-bottom:1px solid var(--Line); }
   #top .title { font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-  #log { flex:1; overflow-y:auto; padding:1em 1.6em 2em; }
+  #log { flex:1; overflow-y:auto; overflow-x:hidden; padding:1em 1.6em 2em; min-width:0; }
+  .text .li .bul.ok { color:var(--Green); }
   .row { margin:.55em 0; }
   .user { display:flex; flex-direction:column; align-items:flex-end; }
   .user .bubble { background:var(--Sel); border:1px solid var(--Line); border-radius:8px; padding:.55em .9em;
@@ -193,6 +194,31 @@
     #eright { overflow:visible; padding:.6em .8em; }
   }
 
+  /* new session: recent folders, model, effort, first prompt; in place of the chat like the Editor */
+  #side .head button, #top button.new { min-height:2.2em; padding:.15em .8em; color:var(--Blue); border-color:var(--Blue); }
+  #top .title { flex:1; }
+  #newp { display:none; flex:1; min-height:0; flex-direction:column; overflow-y:auto; padding:1em 1.6em; gap:.8em; }
+  body.newp #newp { display:flex; } body.newp #logwrap, body.newp #bar, body.newp #editor { display:none; }
+  #newp .nh { display:flex; align-items:center; gap:.8em; } #newp .nh .nm { flex:1; font-weight:600; font-size:1.1em; }
+  #newp .lbl { color:var(--Faint); font-size:.85em; margin-top:.3em; }
+  #projs { display:flex; flex-direction:column; gap:.35em; }
+  #projs button { text-align:left; color:var(--Text); background:var(--Inset); display:flex; flex-direction:column; padding:.45em .9em; }
+  #projs button small { color:var(--Faint); font-size:.78em; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:100%; }
+  #projs button.on { background:var(--BlueTint); border-color:var(--Blue); }
+  #newp .chips { display:flex; flex-wrap:wrap; gap:.4em; }
+  #newp .chips button { border-radius:999px; padding:.2em 1em; min-height:2.3em; }
+  #newp .chips button.on { background:var(--BlueTint); border-color:var(--Blue); color:var(--Blue); }
+  #nprompt { width:100%; font:inherit; color:var(--Text); background:var(--Inset); border:1px solid var(--Line); border-radius:8px;
+             padding:.6em .7em; min-height:5em; resize:vertical; }
+  #newp .go { display:flex; justify-content:flex-end; gap:.5em; padding-bottom:1em; }
+  @media (max-width: 800px) {
+    html, body { height:100dvh; }
+    #newp { padding:.8em; }
+    /* 16px+ inputs: no zoom on focus */
+    #input, #nprompt, .card input { font-size:max(1em, 16px); }
+    #bar { padding-bottom:max(.5em, env(safe-area-inset-bottom)); }
+  }
+
   #pair { display:none; margin:auto; text-align:center; }
   #pair input { font-size:1.8em; width:8ch; text-align:center; letter-spacing:.25em; padding:.3em; margin:.6em;
                 background:var(--Inset); color:var(--Text); border:1px solid var(--Line); border-radius:6px; }
@@ -201,9 +227,18 @@
 </style>
 </head>
 <body>
-<nav id="side"><div class="head"><span>sessions</span><span id="count"></span></div><div id="tabs"></div></nav>
+<nav id="side"><div class="head"><span>sessions <span id="count"></span></span><button class="newbtn">+ new</button></div><div id="tabs"></div></nav>
 <main id="main">
-  <div id="top"><button id="menu">&#9776;</button><span class="title" id="toptitle"></span></div>
+  <div id="top"><button id="menu">&#9776;</button><span class="title" id="toptitle"></span><button class="new newbtn">+ new</button></div>
+  <section id="newp">
+    <div class="nh"><span class="nm">New session</span><button id="nclose" title="back to the chat">&#10005;</button></div>
+    <div class="lbl">folder</div><div id="projs"><span class="faint">loading…</span></div>
+    <div class="lbl">model</div><div class="chips" id="nmodel"></div>
+    <div class="lbl">effort</div><div class="chips" id="neffort"></div>
+    <div class="lbl">first message (optional)</div>
+    <textarea id="nprompt" placeholder="leave empty to start idle"></textarea>
+    <div class="go"><button id="nstart" class="primary" disabled>start</button></div>
+  </section>
   <div id="logwrap"><div id="log"></div><button id="jump" hidden>latest ↓</button></div>
   <section id="editor">
     <div class="ehead"><span class="nm" id="ename"></span><span class="st" id="estatus"></span>
@@ -252,7 +287,9 @@ function md(src) {
     else if (/^\s*([-*]|\d+\.) /.test(line)) {
       flush();
       const m = line.match(/^(\s*)([-*]|\d+\.) (.*)$/), ordered = /\d/.test(m[2]);
-      out.push(`<div class="li" style="margin-left:${1.1 + m[1].length * .5}em"><span class="bul">${ordered ? m[2] : '•'}</span>${inline(m[3])}</div>`);
+      // a Done checklist line: the box is the bullet
+      const box = !ordered && m[3].match(/^\[([ xX])\] (.*)$/);
+      out.push(`<div class="li" style="margin-left:${1.1 + m[1].length * .5}em"><span class="bul${box && box[1] !== ' ' ? ' ok' : ''}">${box ? (box[1] === ' ' ? '☐' : '☑') : ordered ? m[2] : '•'}</span>${inline(box ? box[2] : m[3])}</div>`);
     }
     else if (!line.trim()) flush();
     else para.push(line);
@@ -522,8 +559,36 @@ function drawEditor(m) {
   }
 }
 
-function select(id) {
+// new session: the server lists recent folders; start opens it in the window and this page switches to it
+const nsel = { dir: null, model: '', effort: '' };
+function chips(box, list, key, dflt) {
+  $(box).replaceChildren(...list.map(([v, label]) => {
+    const b = el('button', { class: nsel[key] === v ? 'on' : null }, v ? label : `default${dflt ? ' (' + dflt + ')' : ''}`);
+    b.onclick = () => { nsel[key] = v; chips(box, list, key, dflt); };
+    return b;
+  }));
+}
+function openNew() {
   closeEditor();
+  document.body.classList.add('newp'); document.body.classList.remove('drawer');
+  send({ op: 'projects' });
+}
+function closeNew() { document.body.classList.remove('newp'); }
+function drawProjects(m) {
+  if (!nsel.dir || !m.items.some(p => p.path === nsel.dir)) nsel.dir = m.items[0]?.path || null;
+  const draw = () => $('#projs').replaceChildren(...(m.items.length ? m.items.map(p => {
+    const b = el('button', { class: p.path === nsel.dir ? 'on' : null }, p.name, el('small', null, p.path));
+    b.onclick = () => { nsel.dir = p.path; draw(); };
+    return b;
+  }) : [el('span', { class: 'faint' }, 'no recent folders')]));
+  draw();
+  chips('#nmodel', [['', ''], ['opus', 'opus'], ['sonnet', 'sonnet'], ['haiku', 'haiku']], 'model', m.model);
+  chips('#neffort', [['', ''], ['low', 'low'], ['medium', 'medium'], ['high', 'high'], ['xhigh', 'xhigh'], ['max', 'max']], 'effort', m.effort);
+  $('#nstart').disabled = !nsel.dir;
+}
+
+function select(id) {
+  closeEditor(); closeNew();
   tab = id; localStorage.tab = id;
   rows.clear(); order = []; log.replaceChildren();
   send({ op: 'select' });
@@ -532,8 +597,14 @@ function select(id) {
 
 function onMessage(m) {
   if (m.type === 'tabs') { tabs = m.tabs; side = m.side || []; drawTabs(); return; }
-  if (m.type === 'error') { status(m.text); return; }
+  if (m.type === 'error') { status(m.text); $('#nstart').disabled = false; return; }
+  if (m.type === 'projects') { drawProjects(m); return; }
+  // a session this page started: show it (its snapshot follows)
+  if (m.type === 'opened') { closeNew(); tab = m.tab; localStorage.tab = m.tab; rows.clear(); order = []; log.replaceChildren();
+                             $('#nprompt').value = ''; $('#nstart').disabled = false; return; }
   if (m.type === 'editor') { if (editor && m.root === editor.root) drawEditor(m); return; }
+  // hello, attention, turn: the Android app's; only snapshot and patch draw rows
+  if (m.type !== 'snapshot' && m.type !== 'patch') return;
   if (m.type === 'snapshot' && m.tab !== tab) return;
   const near = log.scrollHeight - log.scrollTop - log.clientHeight < 80;
   if (m.type === 'snapshot') { rows.clear(); order = m.items.map(r => r.id); }
@@ -567,6 +638,13 @@ $('#send').onclick = () => { const t = input.value.trim(); if (!t) return; send(
 $('#stop').onclick = () => send({ op: 'stop' });
 $('#erefresh').onclick = () => send({ op: 'editor-refresh' });
 $('#eclose').onclick = closeEditor;
+for (const b of document.querySelectorAll('.newbtn')) b.onclick = e => { e.stopPropagation(); openNew(); };
+$('#nclose').onclick = closeNew;
+$('#nstart').onclick = () => {
+  if (!nsel.dir) return;
+  $('#nstart').disabled = true;
+  send({ op: 'new', dir: nsel.dir, prompt: $('#nprompt').value.trim(), model: nsel.model, effort: nsel.effort });
+};
 $('#jump').onclick = () => { log.scrollTo({ top: log.scrollHeight, behavior: 'smooth' }); };
 log.addEventListener('scroll', () => { if (log.scrollHeight - log.scrollTop - log.clientHeight < 80) $('#jump').hidden = true; });
 const canSend = () => { $('#send').disabled = !input.value.trim(); };

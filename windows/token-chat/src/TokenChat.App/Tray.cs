@@ -14,6 +14,8 @@ sealed class Tray : IDisposable
     readonly Alerts _alerts = new();
 
     readonly ToolStripMenuItem _remote = new("Remote access: off");
+    readonly ToolStripMenuItem _pair = new("Pair a phone…");
+    readonly ToolStripMenuItem _awake = new("Keep PC awake while remote is on");
 
     Action? _click;
 
@@ -22,16 +24,34 @@ sealed class Tray : IDisposable
         _window = window;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open TokenChat", null, (_, _) => Bring());
-        // the page on the LAN: a click turns it on and shows where and the code; on, a click turns it off
+        // the page on the LAN: a click turns it on and shows where and the code; on, a click turns it off.
+        // On or off is remembered, so a restart (the updater's too) brings it back for a phone away from home.
+        var saved = RemoteSettings.Load();
+        remote.KeepAwake = saved.Awake;
         _remote.Click += async (_, _) =>
         {
-            if (remote.IsOn) { await remote.StopAsync(); _remote.Text = "Remote access: off"; return; }
-            try { await remote.StartAsync(); }
-            catch (Exception ex) { System.Windows.MessageBox.Show($"Remote access failed to start: {ex.Message}", "TokenChat"); return; }
-            ShowRemote(remote);
+            if (remote.IsOn)
+            {
+                await remote.StopAsync();
+                _remote.Text = "Remote access: off";
+                _pair.Enabled = false;
+                RemoteSettings.Save(false, remote.KeepAwake);
+                return;
+            }
+            if (await StartRemote(remote)) ShowRemote(remote);
         };
+        _pair.Enabled = false;
+        _pair.Click += (_, _) => { if (remote.IsOn) PairWindow.ShowFor(remote, _window); };
+        _awake.Checked = remote.KeepAwake;
+        _awake.CheckOnClick = true;
+        _awake.CheckedChanged += (_, _) => { remote.KeepAwake = _awake.Checked; RemoteSettings.Save(remote.IsOn, remote.KeepAwake); };
         remote.CodeChanged += () => { if (remote.IsOn) ShowRemote(remote, quiet: true); };
         menu.Items.Add(_remote);
+        menu.Items.Add(_pair);
+        menu.Items.Add(_awake);
+        if (saved.On)
+            window.Dispatcher.BeginInvoke(async () => { if (await StartRemote(remote, quiet: true)) ShowRemote(remote, quiet: true); },
+                                          System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         menu.Items.Add("Check for updates", null, (_, _) => _ = updater.CheckAsync(manual: true));
         menu.Items.Add("Restart TokenChat", null, (_, _) => updater.Restart());
         updater.Notify += (title, text, click) =>
@@ -70,13 +90,26 @@ sealed class Tray : IDisposable
         _icon.ShowBalloonTip(10_000, title, text, ToolTipIcon.Warning);
     });
 
+    /// <summary>Start the server and remember it is on. quiet: the restart path, where a failure (the port taken) is a
+    /// balloon, not a dialog over a PC nobody is at.</summary>
+    async Task<bool> StartRemote(RemoteServer remote, bool quiet = false)
+    {
+        try { await remote.StartAsync(); }
+        catch (Exception ex)
+        {
+            if (quiet) _icon.ShowBalloonTip(15_000, "Remote access failed to start", ex.Message, ToolTipIcon.Error);
+            else System.Windows.MessageBox.Show($"Remote access failed to start: {ex.Message}", "TokenChat");
+            return false;
+        }
+        _pair.Enabled = true;
+        RemoteSettings.Save(true, remote.KeepAwake);
+        return true;
+    }
+
     void ShowRemote(RemoteServer remote, bool quiet = false)
     {
         _remote.Text = $"Remote access: on · code {remote.Code} (click to stop)";
-        if (quiet) return;
-        var urls = RemoteServer.Urls();
-        System.Windows.MessageBox.Show($"Open on the Quest or phone:\n\n{string.Join("\n", urls)}\n\nPairing code: {remote.Code}\n\n" +
-                        "Paired devices remember it. The code stays in the tray menu.", "TokenChat remote access");
+        if (!quiet) PairWindow.ShowFor(remote, _window);
     }
 
     void Bring()
@@ -91,5 +124,27 @@ sealed class Tray : IDisposable
         SessionTab.Feed.Value.Changed -= OnFeed;
         _icon.Visible = false;
         _icon.Dispose();
+    }
+}
+
+/// <summary>Remote access on or off and keep-awake, across restarts: <c>~/.claude/tokenchat-remote.json</c>.</summary>
+static class RemoteSettings
+{
+    static readonly string FilePath = System.IO.Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "tokenchat-remote.json");
+
+    public static (bool On, bool Awake) Load()
+    {
+        try
+        {
+            var o = System.Text.Json.Nodes.JsonNode.Parse(System.IO.File.ReadAllText(FilePath));
+            return ((bool?)o?["on"] ?? false, (bool?)o?["awake"] ?? true);
+        }
+        catch (Exception ex) when (ex is System.IO.IOException or System.Text.Json.JsonException or InvalidOperationException) { return (false, true); }
+    }
+
+    public static void Save(bool on, bool awake)
+    {
+        try { System.IO.File.WriteAllText(FilePath, new System.Text.Json.Nodes.JsonObject { ["on"] = on, ["awake"] = awake }.ToJsonString()); }
+        catch (System.IO.IOException) { }
     }
 }

@@ -64,6 +64,15 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     /// <summary>Haiku's name for what the session works on now (<see cref="Titler"/>); the sidebar keeps it by session id.</summary>
     public string? AutoTitle { get => _autoTitle; internal set => Set(ref _autoTitle, value); }
     string? _autoTitle;
+    /// <summary>The user named the session (the phone's Rename): Haiku leaves the title alone from then on.</summary>
+    public bool TitlePinned { get; internal set; }
+
+    public void Rename(string title)
+    {
+        TitlePinned = true;
+        AutoTitle = title;
+    }
+
     readonly List<string> _prompts = [];
     int _sinceAsk;
     bool _titling;
@@ -78,7 +87,7 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
 
     async Task RetitleAsync()
     {
-        if (_titling || _replay is not null || !Titler.Due(AutoTitle, _sinceAsk)) return;
+        if (_titling || TitlePinned || _replay is not null || !Titler.Due(AutoTitle, _sinceAsk)) return;
         _titling = true;
         _sinceAsk = 0;
         try { if (await Titler.AskAsync(AutoTitle, Topic, _prompts) is { } t) AutoTitle = t; }
@@ -143,7 +152,9 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     public FooterRow? Row { get => _row; private set => Set(ref _row, value); }
     public bool IsReady { get => _isReady; private set => Set(ref _isReady, value); }
     /// <summary>starting, idle, working or exited: the colour of the tab's dot.</summary>
-    public string State { get => _state; private set => Set(ref _state, value); }
+    public string State { get => _state; private set { if (_state != value && _state != "starting") LastActivityUtc = DateTime.UtcNow; Set(ref _state, value); } }
+    /// <summary>When State last changed (a turn started or ended): the phone's "5m ago". Tab creation until then.</summary>
+    public DateTime LastActivityUtc { get; private set; } = DateTime.UtcNow;
     /// <summary>Claude waits on the user (<see cref="TranscriptProjector.AwaitsAnswer"/>): the sidebar's yellow row.
     /// Beside State, not in it, since a pending card can sit inside a turn that is still working.</summary>
     public bool Waiting { get => _waiting; private set => Set(ref _waiting, value); }
@@ -216,12 +227,13 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     public string AttachmentsTotal => Attachments.Count == 0 ? ""
         : $"{Attachments.Count} file{(Attachments.Count == 1 ? "" : "s")} ≈ {Tokens.K(Attachments.Sum(a => a.Tokens))} tokens";
 
-    /// <summary>Goes out now at a clean point; otherwise waits in <see cref="Queued"/>. Takes the pending attachments.</summary>
-    public async Task SendAsync(string text)
+    /// <summary>Goes out now at a clean point; otherwise waits in <see cref="Queued"/>. Takes the pending attachments,
+    /// or exactly <paramref name="files"/> when given (the phone's), leaving the PC's pending chips alone.</summary>
+    public async Task SendAsync(string text, IReadOnlyList<Attachment>? files = null)
     {
         if (_session is not { } s || !IsReady) return;
-        var m = new QueuedMessage(text, [.. Attachments]);
-        Attachments.Clear();
+        var m = new QueuedMessage(text, files ?? [.. Attachments]);
+        if (files is null) Attachments.Clear();
         if (!s.AtCleanPoint)
         {
             Queued.Add(m);
@@ -876,7 +888,7 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
         _limitSwapped = true;
         _ = Task.Run(async () =>
         {
-            var said = await LimitSwap.SwitchAndResumeAsync(Feed.Value.Snapshot, SendAsync);
+            var said = await LimitSwap.SwitchAndResumeAsync(Feed.Value.Snapshot, t => SendAsync(t));
             await _clock.Dispatcher.InvokeAsync(() => Transcript.AddNote(said.Error is null ? NoteKind.Info : NoteKind.Warning, said.Title, said.Detail));
         });
     }

@@ -18,6 +18,8 @@ public sealed class SessionGroups
     public Dictionary<string, string> Topics { get; set; } = [];
     /// <summary>A session's sidebar title from <see cref="Titler"/>, sid to title.</summary>
     public Dictionary<string, string> Titles { get; set; } = [];
+    /// <summary>Sids whose title the user set by hand: Haiku does not retitle them.</summary>
+    public HashSet<string> Named { get; set; } = [];
 
     public static string NamedId(string name) => "#" + name;
     /// <summary>A parent's delegates folded under its row.</summary>

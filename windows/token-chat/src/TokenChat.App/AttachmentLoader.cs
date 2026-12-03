@@ -23,6 +23,16 @@ static class AttachmentLoader
         return Attachments.File(path, data);
     }
 
+    /// <summary>Bytes that arrived without a path (the phone's attach button): image and PDF by media type, else by name.</summary>
+    public static Attachment FromBytes(string name, string? mediaType, byte[] data)
+    {
+        var ext = Path.GetExtension(name);
+        if (mediaType is "image/png" or "image/jpeg" or "image/gif" or "image/webp") return Image(name, data, mediaType);
+        if (Attachments.ImageTypes.Contains(ext)) return Image(name, data, Attachments.MediaType(ext));
+        if (mediaType == "application/pdf" || ext.Equals(".pdf", StringComparison.OrdinalIgnoreCase)) return Attachments.Pdf(name, data);
+        return Attachments.File(name, data);
+    }
+
     /// <summary>The clipboard's image: its PNG stream when the source put one there (keeps the pixels exact),
     /// else the bitmap WPF reads, flattened to opaque since screenshot DIBs often carry a zero alpha.</summary>
     public static Attachment? FromClipboard()

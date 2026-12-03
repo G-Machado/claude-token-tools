@@ -276,6 +276,8 @@ public sealed class Sidebar
             else if (t.Topic is { } topic && Groups.Topics.GetValueOrDefault(sid) != topic) { Groups.Topics[sid] = topic; changed = true; }
             if (t.AutoTitle is null && Groups.Titles.TryGetValue(sid, out var title)) t.AutoTitle = title;
             else if (t.AutoTitle is { } at && Groups.Titles.GetValueOrDefault(sid) != at) { Groups.Titles[sid] = at; changed = true; }
+            if (!t.TitlePinned && Groups.Named.Contains(sid)) t.TitlePinned = true;
+            else if (t.TitlePinned && Groups.Named.Add(sid)) changed = true;
         }
         if (changed) Write();
     }

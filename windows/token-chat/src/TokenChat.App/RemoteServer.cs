@@ -35,8 +35,30 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     readonly List<Client> _clients = [];
     WebApplication? _app;
     DispatcherTimer? _tick;
-    int _wrong, _nextTab;
+    int _wrong, _nextTab, _nextAid;
     DateTime _pairShutUntil;
+    // the attention feed: every tab's pending cards under a server-wide id, so an app can answer one from a
+    // notification without selecting its tab (row ids belong to one page's projection of one tab)
+    readonly Dictionary<TranscriptItem, int> _aids = [];
+    readonly Dictionary<int, (SessionTab Tab, TranscriptItem Item)> _byAid = [];
+    JsonObject _attention = new() { ["type"] = "attention", ["pending"] = new JsonArray() };
+    string? _lastAttention;
+    readonly Dictionary<SessionTab, string> _lastState = [];
+
+    /// <summary>Hold the PC out of sleep while the server is on (the display may still turn off), so a phone away from
+    /// home still reaches it with the lid closed. Takes effect at once while the server is on.</summary>
+    public bool KeepAwake
+    {
+        get => _keepAwake;
+        set { _keepAwake = value; if (IsOn) Awake(value); }
+    }
+    bool _keepAwake = true;
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern uint SetThreadExecutionState(uint flags);
+    const uint EsContinuous = 0x80000000, EsSystemRequired = 0x00000001;
+    // per thread: set on the UI thread, which lives as long as the app
+    void Awake(bool on) => ui.Invoke(() => SetThreadExecutionState(on ? EsContinuous | EsSystemRequired : EsContinuous));
 
     public bool IsOn => _app is not null;
     public string Code { get; private set; } = NewCode();
@@ -61,6 +83,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         app.UseWebSockets(new WebSocketOptions { KeepAliveInterval = TimeSpan.FromSeconds(20) });
         app.MapGet("/", () => Results.Content(Page(), "text/html; charset=utf-8"));
         app.MapGet("/theme.css", async () => Results.Content(await ui.InvokeAsync(ThemeCss), "text/css; charset=utf-8"));
+        app.MapGet("/theme.json", async () => Results.Content(await ui.InvokeAsync(ThemeJson), "application/json; charset=utf-8"));
         app.MapPost("/pair", (Func<HttpContext, Task<IResult>>)Pair);
         // the Editor tab's scene image, behind the same pairing cookie as the socket
         app.MapGet("/editor/{id:int}.png", (HttpContext ctx, int id) =>
@@ -70,15 +93,25 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             try { return Results.File(File.ReadAllBytes(l.PngPath), "image/png"); }
             catch (IOException) { return Results.StatusCode(503); }   // mid-swap: the page asks again on the next version
         });
+        // the Android app's newest debug build, for a paired phone's browser to install from (no cable, no adb)
+        app.MapGet("/app.apk", (HttpContext ctx) =>
+        {
+            if (!Paired(ctx)) return Results.StatusCode(401);
+            return Apk() is { } apk
+                ? Results.File(File.ReadAllBytes(apk), "application/vnd.android.package-archive", "tokenchat-remote.apk")
+                : Results.NotFound();
+        });
         app.Map("/ws", Socket);
         await app.StartAsync();
         _app = app;
         _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => Tick(), ui);
         _tick.Start();
+        if (KeepAwake) Awake(true);
     }
 
     public async Task StopAsync()
     {
+        Awake(false);
         _tick?.Stop();
         _tick = null;
         foreach (var c in _clients.ToList()) c.Close();
@@ -97,6 +130,31 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     /// on every load, so an edit to Remote\index.html shows on a browser reload with no restart; else the embedded copy.</summary>
     static readonly string? PageSource = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "Remote", "index.html")) is var p && File.Exists(p) ? p : null;
 
+    /// <summary>android/tokenchat-remote's debug APK in the clone this app runs from (walking up from bin), or null.</summary>
+    static string? Apk()
+    {
+        for (var d = new DirectoryInfo(AppContext.BaseDirectory); d is not null; d = d.Parent)
+        {
+            var apk = Path.Combine(d.FullName, "android", "tokenchat-remote", "app", "build", "outputs", "apk", "debug", "app-debug.apk");
+            if (File.Exists(apk)) return apk;
+        }
+        return null;
+    }
+
+    /// <summary>The served APK's versionCode/versionName from AGP's output-metadata.json beside it (the app offers the
+    /// update when its own versionCode is lower), or null with no APK or no metadata.</summary>
+    static JsonObject? ApkVersion()
+    {
+        if (Apk() is not { } apk) return null;
+        try
+        {
+            var meta = JsonNode.Parse(File.ReadAllText(Path.Combine(Path.GetDirectoryName(apk)!, "output-metadata.json")));
+            if (meta?["elements"]?[0] is not JsonObject e || e["versionCode"]?.GetValue<int>() is not int code) return null;
+            return new() { ["code"] = code, ["name"] = e["versionName"]?.GetValue<string>(), ["size"] = new FileInfo(apk).Length };
+        }
+        catch (Exception ex) when (ex is IOException or System.Text.Json.JsonException or InvalidOperationException) { return null; }
+    }
+
     static string Page()
     {
         if (PageSource is { } src) try { return File.ReadAllText(src); } catch (IOException) { }
@@ -109,27 +167,49 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     static string ThemeCss()
     {
         var css = new StringBuilder(":root {\n");
+        foreach (var (k, v) in ThemeResources())
+            switch (v)
+            {
+                case SolidColorBrush b:
+                    var c = b.Color;
+                    css.Append(FormattableString.Invariant($"  --{k}: rgba({c.R},{c.G},{c.B},{c.A / 255.0:0.###});\n"));
+                    break;
+                case FontFamily f:
+                    css.Append($"  --{k}: \"{f.Source}\", system-ui, sans-serif;\n");
+                    break;
+            }
+        return css.Append("}\n").ToString();
+    }
+
+    /// <summary>The same brushes for the Android app: <c>{"colors": {"Card": "#AARRGGBB", ...}}</c>, Android's own order.</summary>
+    static string ThemeJson()
+    {
+        var colors = new JsonObject();
+        foreach (var (k, v) in ThemeResources())
+            if (v is SolidColorBrush { Color: var c }) colors[k] = $"#{c.A:X2}{c.R:X2}{c.G:X2}{c.B:X2}";
+        return new JsonObject { ["colors"] = colors }.ToJsonString();
+    }
+
+    static IEnumerable<(string Key, object Value)> ThemeResources()
+    {
+        var found = new List<(string, object)>();
         void Walk(System.Windows.ResourceDictionary d)
         {
             foreach (var m in d.MergedDictionaries) Walk(m);
             foreach (var key in d.Keys)
-                if (key is string k && d[k] is { } v)
-                    switch (v)
-                    {
-                        case SolidColorBrush b:
-                            var c = b.Color;
-                            css.Append(FormattableString.Invariant($"  --{k}: rgba({c.R},{c.G},{c.B},{c.A / 255.0:0.###});\n"));
-                            break;
-                        case FontFamily f:
-                            css.Append($"  --{k}: \"{f.Source}\", system-ui, sans-serif;\n");
-                            break;
-                    }
+                if (key is string k && d[k] is { } v) found.Add((k, v));
         }
         Walk(System.Windows.Application.Current.Resources);
-        return css.Append("}\n").ToString();
+        return found;
     }
 
-    bool Paired(HttpContext ctx) => ctx.Request.Cookies.TryGetValue(Cookie, out var t) && t is not null && _tokens.Contains(t);
+    /// <summary>The page's cookie, or the app's <c>Authorization: Bearer</c> header with the same token.</summary>
+    bool Paired(HttpContext ctx)
+    {
+        if (ctx.Request.Cookies.TryGetValue(Cookie, out var t) && t is not null && _tokens.Contains(t)) return true;
+        var auth = ctx.Request.Headers.Authorization.ToString();
+        return auth.StartsWith("Bearer ", StringComparison.Ordinal) && _tokens.Contains(auth["Bearer ".Length..].Trim());
+    }
 
     async Task<IResult> Pair(HttpContext ctx)
     {
@@ -153,6 +233,10 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             CodeChanged?.Invoke();
             ctx.Response.Cookies.Append(Cookie, token, new CookieOptions
                 { HttpOnly = true, SameSite = SameSiteMode.Strict, MaxAge = TimeSpan.FromDays(365) });
+            // the app keeps the token itself and sends it as a Bearer header
+            if (ctx.Request.Headers.Accept.ToString().Contains("application/json"))
+                return Results.Content(new JsonObject { ["token"] = token, ["name"] = Environment.MachineName }.ToJsonString(),
+                                       "application/json; charset=utf-8");
             return Results.Ok();
         });
     }
@@ -163,7 +247,13 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         if (!Paired(ctx)) { ctx.Response.StatusCode = 401; return; }
         using var ws = await ctx.WebSockets.AcceptWebSocketAsync();
         var client = new Client(ws);
-        await ui.InvokeAsync(() => { _clients.Add(client); client.Send(TabList()); });
+        await ui.InvokeAsync(() =>
+        {
+            _clients.Add(client);
+            client.Send(Hello());
+            client.Send(TabList());
+            client.Send(_attention);
+        });
         var send = client.PumpAsync();
         try
         {
@@ -213,10 +303,45 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             case "editor-refresh":
                 _ = c.Editor?.RefreshAsync();
                 return;
+            case "projects":
+                c.Send(Projects());
+                return;
+            // the phone's limit alert: switch to another signed-in plan account, as a header click does
+            case "swap" when (string?)op["n"] is { } n:
+                if (Side?.Usage.Accounts.FirstOrDefault(a => a.N == n) is not { Active: false })
+                { c.Send(new JsonObject { ["type"] = "error", ["text"] = $"account {n} is not a spare account" }); return; }
+                var swapError = await SessionControl.SwitchAccountAsync(n);
+                if (swapError is null) SessionTab.Feed.Value.Soon();
+                c.Send(new JsonObject { ["type"] = "swapped", ["n"] = n, ["error"] = swapError });
+                return;
+            // a new session in one of the recent folders (only those: the page cannot name an arbitrary path),
+            // on the sidebar's defaults unless the page picked; the page then shows it
+            case "new" when NewSession is { } open && (string?)op["dir"] is { } dir:
+                var known = RecentProjects.Load(RecentProjects.DefaultRoot, 30)
+                    .FirstOrDefault(p => string.Equals(p.Path, dir, StringComparison.OrdinalIgnoreCase));
+                if (known is null) { c.Send(new JsonObject { ["type"] = "error", ["text"] = "not a recent project" }); return; }
+                var prompt = (string?)op["prompt"] is { Length: > 0 } t ? t : null;
+                var made = open(known.Path, prompt, Pick((string?)op["model"]), Pick((string?)op["effort"]));
+                c.ShowEditor(null);
+                c.Send(new JsonObject { ["type"] = "opened", ["tab"] = TabId(made) });
+                c.Show(made, TabId(made));
+                c.Send(TabList());
+                return;
         }
-        var tab = _tabIds.FirstOrDefault(p => p.Value == (int?)op["tab"]).Key;
+        SessionTab? tab;
+        TranscriptItem? item;
+        if ((int?)op["aid"] is { } aid)
+        {
+            // a card from the attention feed: its tab need not be the one this connection shows
+            if (!_byAid.TryGetValue(aid, out var hit)) { c.Send(new JsonObject { ["type"] = "error", ["text"] = "already answered", ["aid"] = aid }); return; }
+            (tab, item) = hit;
+        }
+        else
+        {
+            tab = _tabIds.FirstOrDefault(p => p.Value == (int?)op["tab"]).Key;
+            item = op["id"] is { } id ? c.View?.Find((int)id) : null;
+        }
         if (tab is null || !tabs.Contains(tab)) return;
-        var item = op["id"] is { } id ? c.View?.Find((int)id) : null;
         try
         {
             switch ((string?)op["op"])
@@ -225,11 +350,23 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                     c.ShowEditor(null);
                     c.Show(tab, TabId(tab));
                     break;
+                case "send" when op["files"] is JsonArray { Count: > 0 } files:
+                    await tab.SendAsync((string?)op["text"] ?? "", [.. files.OfType<JsonObject>().Select(f => AttachmentLoader.FromBytes(
+                        (string?)f["name"] ?? "file", (string?)f["mime"], Convert.FromBase64String((string?)f["b64"] ?? "")))]);
+                    break;
                 case "send" when (string?)op["text"] is { Length: > 0 } text:
                     await tab.SendAsync(text);
                     break;
                 case "stop":
                     await tab.InterruptAsync();
+                    break;
+                // the phone's Rename: pins the title (Haiku stops retitling); the sidebar saves it by sid
+                case "rename" when ((string?)op["title"])?.Trim() is { Length: > 0 } title:
+                    tab.Rename(title.Length > 80 ? title[..80] : title);
+                    break;
+                // the phone's Close: as the sidebar row's close button (the process goes)
+                case "close" when CloseTab is { } close:
+                    close(tab);
                     break;
                 case "permission" when item is PermissionItem p && Enum.TryParse<PermissionState>((string?)op["decision"], out var d):
                     await tab.DecideAsync(p, d);
@@ -257,9 +394,17 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         var json = list.ToJsonString();
         var tabsChanged = json != _lastTabs;
         _lastTabs = json;
+        var attention = Attention();
+        var attJson = attention.ToJsonString();
+        var attChanged = attJson != _lastAttention;
+        _lastAttention = attJson;
+        _attention = attention;
+        var turns = Turns();
         foreach (var c in _clients)
         {
             if (tabsChanged) c.Send(list);
+            if (attChanged) c.Send(attention);
+            foreach (var ev in turns) c.Send(ev);
             if (c.Tab is { } t && !tabs.Contains(t)) c.Show(null, 0);
             if (c.View?.Flush() is { } patch) c.Send(patch);
             if (c.EditorPatch() is { } ed) c.Send(ed);
@@ -317,15 +462,103 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         return list;
     }
 
+    /// <summary>The sidebar header's plan limits, active account first: per window the fill 0-1, colour, "42%" and "3h37m".</summary>
+    JsonArray UsageRows()
+    {
+        static JsonObject G(LimitGauge g) => new() { ["fill"] = g.Fill, ["color"] = Hex(g.Brush), ["pct"] = g.Pct, ["in"] = g.ResetsIn };
+        return new JsonArray([.. (Side?.Usage.Accounts ?? []).Select(a => (JsonNode)new JsonObject
+        {
+            ["active"] = a.Active, ["n"] = a.N, ["email"] = a.Email, ["five"] = G(a.FiveHour), ["seven"] = G(a.SevenDay),
+        })]);
+    }
+
     JsonObject TabList() => new()
     {
         ["type"] = "tabs",
         ["side"] = SideRows(),
+        ["usage"] = UsageRows(),
         ["tabs"] = new JsonArray([.. tabs.Select(t => (JsonNode)new JsonObject
         {
             ["id"] = TabId(t), ["title"] = t.AutoTitle ?? t.Title, ["project"] = t.ProjectKey,
             ["color"] = t.ProjectBrush is SolidColorBrush b ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null,
             ["state"] = t.State, ["status"] = t.Status, ["waiting"] = t.Waiting, ["ready"] = t.IsReady,
+            ["step"] = t.State == "working" ? RemoteProjection.Step(t.Transcript.Items) : null,
+            ["sid"] = t.SessionId, ["last"] = t.LastActivityUtc.ToString("o"),
+            ["snippet"] = RemoteProjection.Snippet(t.Transcript.Items), ["pinned"] = t.TitlePinned,
+        })]),
+    };
+
+    JsonObject Hello() => new()
+    {
+        ["type"] = "hello", ["name"] = Environment.MachineName,
+        ["version"] = typeof(RemoteServer).Assembly.GetName().Version?.ToString(),
+        ["hosts"] = new JsonArray([.. Urls().Select(u => (JsonNode)u)]),
+        ["app"] = ApkVersion(),
+    };
+
+    /// <summary>Every tab's pending permission and question cards, each under a server-wide <c>aid</c> that the
+    /// permission, answer and decline ops take in place of a tab and row id. Ids stay while the card is pending.</summary>
+    JsonObject Attention()
+    {
+        var pending = new JsonArray();
+        var live = new HashSet<TranscriptItem>();
+        foreach (var t in tabs)
+            foreach (var item in t.Transcript.PendingPrompts)
+            {
+                if (RemoteProjection.Prompt(item) is not { } o) continue;
+                live.Add(item);
+                if (!_aids.TryGetValue(item, out var aid)) { _aids[item] = aid = ++_nextAid; _byAid[aid] = (t, item); }
+                o["aid"] = aid;
+                o["tab"] = TabId(t);
+                o["title"] = t.AutoTitle ?? t.Title;
+                o["project"] = t.ProjectKey;
+                o["color"] = Hex(t.ProjectBrush);
+                pending.Add(o);
+            }
+        foreach (var gone in _aids.Keys.Where(i => !live.Contains(i)).ToList())
+        {
+            _byAid.Remove(_aids[gone]);
+            _aids.Remove(gone);
+        }
+        return new JsonObject { ["type"] = "attention", ["pending"] = pending };
+    }
+
+    /// <summary>A turn that ended since the last tick (working, then idle): the app's "turn finished" notification,
+    /// with the reply's opening as its text.</summary>
+    List<JsonObject> Turns()
+    {
+        var ended = new List<JsonObject>();
+        foreach (var t in tabs)
+        {
+            var was = _lastState.GetValueOrDefault(t);
+            _lastState[t] = t.State;
+            if (was != "working" || t.State != "idle") continue;
+            var text = t.Items.OfType<AssistantTextItem>().LastOrDefault()?.Text ?? "";
+            ended.Add(new JsonObject
+            {
+                ["type"] = "turn", ["tab"] = TabId(t), ["title"] = t.AutoTitle ?? t.Title, ["project"] = t.ProjectKey,
+                ["snippet"] = text.Length > 200 ? text[..200] + "…" : text,
+                ["error"] = t.Items.OfType<TurnItem>().LastOrDefault()?.IsError ?? false,
+            });
+        }
+        foreach (var gone in _lastState.Keys.Where(k => !tabs.Contains(k)).ToList()) _lastState.Remove(gone);
+        return ended;
+    }
+
+    /// <summary>Opens a session (folder, first prompt, model, effort) in the window and returns its tab; set by the window.</summary>
+    public Func<string, string?, string?, string?, SessionTab>? NewSession { get; set; }
+    /// <summary>The window's close for a session row, set by MainWindow.</summary>
+    public Action<SessionTab>? CloseTab { get; set; }
+
+    static string? Pick(string? v) => v is { Length: > 0 and < 40 } && v.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '.' or '[' or ']') ? v : null;
+
+    JsonObject Projects() => new()
+    {
+        ["type"] = "projects",
+        ["model"] = Side?.Defaults.Model, ["effort"] = Side?.Defaults.Effort,
+        ["items"] = new JsonArray([.. RecentProjects.Load(RecentProjects.DefaultRoot, 30).Select(p => (JsonNode)new JsonObject
+        {
+            ["path"] = p.Path, ["name"] = p.Name, ["used"] = p.LastUsedUtc.ToString("o"),
         })]),
     };
 

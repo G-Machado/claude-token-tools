@@ -79,4 +79,21 @@ public class RemoteProjectionTests
         var row = Assert.Single(patch["items"]!.AsArray())!;
         Assert.Equal("lifted", row["outcome"]!.GetValue<string>());
     }
+
+    [Theory]
+    [InlineData("**Build passes**, one warning\nmore", "Build passes, one warning")]
+    [InlineData("```\ncode\n```\n\n- [x] `Foo.cs:3` - fixed", "Foo.cs:3 - fixed")]
+    [InlineData("## Heading\nbody", "Heading")]
+    [InlineData("---\n\n> quoted", "quoted")]
+    [InlineData("\n  \n", null)]
+    public void SnippetLineIsTheFirstProseLine(string text, string? want) =>
+        Assert.Equal(want, RemoteProjection.SnippetLine(text));
+
+    [Fact]
+    public void SnippetLineCutsLongLines()
+    {
+        var line = RemoteProjection.SnippetLine(new string('a', 200))!;
+        Assert.Equal(90, line.Length);
+        Assert.EndsWith("…", line);
+    }
 }

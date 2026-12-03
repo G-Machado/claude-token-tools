@@ -36,7 +36,7 @@ public class TitlerTests
     public void ParseKeepsOnlyANewTitle(string reply, string? title, string? want) => Assert.Equal(want, Titler.Parse(reply, title));
 
     [Fact]
-    public void ParseCapsALongTitle() => Assert.Equal(61, Titler.Parse(new string('a', 90), null)!.Length);
+    public void ParseCapsALongTitle() => Assert.Equal(49, Titler.Parse(new string('a', 90), null)!.Length);
 }
 
 public class PlanStepTests

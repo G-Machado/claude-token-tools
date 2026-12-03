@@ -11,7 +11,7 @@ namespace TokenChat.Core;
 public static class Titler
 {
     public const int Every = 5;
-    const int Keep = 5, PromptChars = 300, TitleChars = 60;
+    const int Keep = 5, PromptChars = 300, TitleChars = 48;
 
     const string System = "You name chat sessions in a sidebar. Output only the title or SAME, nothing else.";
 
@@ -30,8 +30,8 @@ public static class Titler
             lines.Add("- " + (one.Length > PromptChars ? one[..PromptChars] + "…" : one));
         }
         lines.Add(title is null
-            ? "Reply with a 3-7 word title naming what this session works on."
-            : "If the current title still names what the session works on now, reply SAME. Otherwise reply with a new 3-7 word title.");
+            ? "Reply with a 2-5 word title naming the concrete thing this session works on (the feature, bug or file), most specific word first. No filler such as session, work on, task, help with."
+            : "If the current title still names what the session works on now, reply SAME. Otherwise reply with a new 2-5 word title, concrete, most specific word first, no filler such as session or task.");
         return string.Join('\n', lines);
     }
 

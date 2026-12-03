@@ -109,7 +109,7 @@ public sealed class RemoteProjection : IDisposable
         return o;
     }
 
-    JsonObject Body(TranscriptItem item) => item switch
+    JsonObject Body(TranscriptItem item) => Prompt(item) ?? item switch
     {
         UserItem u => new() { ["k"] = "user", ["text"] = u.Text, ["files"] = new JsonArray([.. u.Files.Select(f => (JsonNode)f)]) },
         AssistantTextItem a => new() { ["k"] = "text", ["text"] = a.Text, ["streaming"] = a.IsStreaming },
@@ -126,6 +126,69 @@ public sealed class RemoteProjection : IDisposable
             ["k"] = "group", ["title"] = g.Title, ["aside"] = g.CountsAside, ["tokens"] = g.TokensText, ["big"] = g.IsBig,
             ["state"] = g.State, ["running"] = g.IsRunning, ["failed"] = g.HasFailed, ["children"] = Children(g.Children),
         },
+        SegmentItem s => new() { ["k"] = "segment", ["header"] = s.Header, ["children"] = Children(s.Items) },
+        NoteItem n => new() { ["k"] = "note", ["kind"] = n.Kind.ToString(), ["text"] = n.Text, ["detail"] = n.Detail },
+        TurnItem t => new() { ["k"] = "turn", ["summary"] = t.Summary, ["error"] = t.IsError, ["detail"] = t.Detail },
+        _ => new() { ["k"] = "unknown", ["type"] = item.GetType().Name },
+    };
+
+    /// <summary>The call a working tab is on, as "Verb subject" (the phone's progress notification); null while it thinks or
+    /// writes. Walks back from the newest row, into groups and segments, and stops at the first tool it meets.</summary>
+    /// <summary>The first readable line of the latest reply, for the phone's session row; null before any reply.</summary>
+    public static string? Snippet(IList<TranscriptItem> items)
+    {
+        for (var i = items.Count - 1; i >= 0 && i >= items.Count - 40; i--)
+            switch (items[i])
+            {
+                case AssistantTextItem a when SnippetLine(a.Text) is { } line:
+                    return line;
+                case SegmentItem s when Snippet(s.Items) is { } inner:
+                    return inner;
+            }
+        return null;
+    }
+
+    /// <summary>The first line of [text] that is prose: fences, rules and blank lines skipped, markdown marks stripped,
+    /// cut at 90 characters.</summary>
+    public static string? SnippetLine(string text)
+    {
+        var fenced = false;
+        foreach (var raw in text.Split('\n'))
+        {
+            var l = raw.Trim();
+            if (l.StartsWith("```")) { fenced = !fenced; continue; }
+            if (fenced || l.Length == 0 || l.Trim('-', '*', '_', '=', '|', ' ').Length == 0) continue;
+            l = l.TrimStart('#', '>', '-', '*', '+', ' ').Replace("**", "").Replace("`", "").Trim();
+            if (l.StartsWith("[x] ") || l.StartsWith("[ ] ")) l = l[4..];
+            if (l.Length == 0) continue;
+            return l.Length > 90 ? l[..89].TrimEnd() + "…" : l;
+        }
+        return null;
+    }
+
+    public static string? Step(IList<TranscriptItem> items)
+    {
+        for (var i = items.Count - 1; i >= 0 && i >= items.Count - 8; i--)
+            switch (items[i])
+            {
+                case ToolUseItem t:
+                    return t.Result is null && !t.IsInterrupted ? Phrase(t) : null;
+                case ToolGroupItem g:
+                    return g.Tools.LastOrDefault(t => t.Result is null && !t.IsInterrupted) is { } r ? Phrase(r) : null;
+                case SegmentItem s:
+                    return Step(s.Items);
+                case UserItem or TurnItem:
+                    return null;
+            }
+        return null;
+
+        static string Phrase(ToolUseItem t) => string.IsNullOrEmpty(t.Line.Subject) ? t.Line.Verb : $"{t.Line.Verb} {t.Line.Subject}";
+    }
+
+    /// <summary>The rows that wait on a click (permission, question, card), which need no ids of their own: the transcript
+    /// draws them, and the remote server's attention feed sends the pending ones of every tab. Null for any other row.</summary>
+    public static JsonObject? Prompt(TranscriptItem item) => item switch
+    {
         PermissionItem p => new()
         {
             ["k"] = "permission", ["tool"] = p.ToolName, ["summary"] = p.Summary, ["state"] = p.State.ToString(),
@@ -150,10 +213,7 @@ public sealed class RemoteProjection : IDisposable
             ["actions"] = new JsonArray([.. c.Actions.Select(a => (JsonNode)new JsonObject
                 { ["label"] = a.Label, ["key"] = a.Key, ["primary"] = a.Primary })]),
         },
-        SegmentItem s => new() { ["k"] = "segment", ["header"] = s.Header, ["children"] = Children(s.Items) },
-        NoteItem n => new() { ["k"] = "note", ["kind"] = n.Kind.ToString(), ["text"] = n.Text, ["detail"] = n.Detail },
-        TurnItem t => new() { ["k"] = "turn", ["summary"] = t.Summary, ["error"] = t.IsError, ["detail"] = t.Detail },
-        _ => new() { ["k"] = "unknown", ["type"] = item.GetType().Name },
+        _ => null,
     };
 
     JsonArray Children(IEnumerable<TranscriptItem> items) => new([.. items.Select(Dto)]);

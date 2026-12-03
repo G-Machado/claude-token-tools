@@ -28,6 +28,13 @@ public partial class MainWindow : Window
         Closed += (_, _) => { tray.Dispose(); _ = remote.StopAsync(); };
         _sidebar = new Sidebar(_tabs);
         remote.Side = _sidebar;
+        remote.NewSession = (dir, prompt, model, effort) =>
+        {
+            var tab = Create(dir, null, false, model, effort, prompt);
+            Show(tab);
+            return tab;
+        };
+        remote.CloseTab = CloseSession;
         _sidebar.Refreshed += SyncSidebar;
         Side.List.ItemsSource = _sidebar.Items;
         Side.Model = _sidebar;
