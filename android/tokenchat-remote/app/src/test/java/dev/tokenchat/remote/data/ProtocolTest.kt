@@ -136,4 +136,19 @@ class ProtocolTest {
         assertFalse(Hosts.isTailnet("100.128.0.1")); assertFalse(Hosts.isTailnet("192.168.0.5:8765"))
         assertEquals(listOf("1.2.3.4:8765"), Hosts.order(listOf("http://1.2.3.4:8765/", "1.2.3.4:8765", " ")))
     }
+    @Test fun org_and_comment_ops() {
+        val m = msg<Msg.Org>("""{"type":"org","header":"day 1.2M / 3.5M","manager":{"key":"M","kind":"manager","title":"manager",
+            "sub":"live","status":"idle","accent":"green","dim":false,"depth":0,"canComment":true,"read":2,"expanded":false,"waits":false,
+            "tab":4,"at":null,"text":null,"children":[{"key":"C:a.md","kind":"comment","title":"do x","sub":"sent 12:00 · waiting for the manager",
+            "status":"asking","accent":"none","dim":false,"depth":0,"canComment":false,"read":0,"expanded":false,"waits":false,"tab":null,
+            "at":"12:00","text":"do x","children":[]}]},"projects":[]}""")
+        assertEquals("day 1.2M / 3.5M", m.header)
+        val mgr = m.manager!!
+        assertEquals(4, mgr.tab); assertEquals(2, mgr.read); assertTrue(mgr.canComment)
+        assertEquals("asking", mgr.children.single().status); assertNull(mgr.children.single().tab)
+        val c = msg<Msg.Commented>("""{"type":"commented","key":"M","ok":false,"error":"that card is gone"}""")
+        assertFalse(c.ok); assertEquals("that card is gone", c.error)
+        assertEquals("""{"op":"comment","key":"S:1","text":"hi"}""", Ops.comment("S:1", "hi").compact())
+        assertEquals("""{"op":"org","expanded":["M"]}""", Ops.org(setOf("M")).compact())
+    }
 }

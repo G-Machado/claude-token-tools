@@ -306,6 +306,26 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             case "projects":
                 c.Send(Projects());
                 return;
+            // the organogram: sent now and again on each sidebar refresh it changes, until org-close
+            case "org":
+                c.Org = op["expanded"] is JsonArray ex
+                    ? new HashSet<string>(ex.Select(k => (string?)k).OfType<string>(), StringComparer.OrdinalIgnoreCase)
+                    : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                c.LastOrg = null;
+                PushOrg(c);
+                return;
+            case "org-close":
+                (c.Org, c.LastOrg) = (null, null);
+                return;
+            // a comment on an organogram card, by its key: a note in the manager's inbox, as the desktop's box writes
+            case "comment" when Side is { } side && (string?)op["key"] is { } key && ((string?)op["text"])?.Trim() is { Length: > 0 } text:
+                var card = side.Org().Tree is var tree && tree.Manager is { } m && m.Key == key ? m
+                    : tree.Projects.SelectMany(OrgModel.All).FirstOrDefault(n => n.CanComment && string.Equals(n.Key, key, StringComparison.OrdinalIgnoreCase));
+                var ok = card is not null && side.Comment(card, text);
+                c.Send(new JsonObject { ["type"] = "commented", ["key"] = key, ["ok"] = ok,
+                    ["error"] = ok ? null : card is null ? "that card is gone" : "no manager inbox, or it could not be written" });
+                if (c.Org is not null) PushOrg(c);
+                return;
             // the phone's limit alert: switch to another signed-in plan account, as a header click does
             case "swap" when (string?)op["n"] is { } n:
                 if (Side?.Usage.Accounts.FirstOrDefault(a => a.N == n) is not { Active: false })
@@ -412,7 +432,47 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     }
 
     /// <summary>The window's sidebar, set once it exists: the page draws the same rows from it.</summary>
-    public Sidebar? Side { get; set; }
+    public Sidebar? Side
+    {
+        get => _side;
+        set
+        {
+            if (_side is not null) _side.Refreshed -= PushOrgs;
+            _side = value;
+            if (value is not null) value.Refreshed += PushOrgs;
+        }
+    }
+    Sidebar? _side;
+
+    void PushOrgs() { foreach (var c in _clients) if (c.Org is not null) PushOrg(c); }
+
+    /// <summary>The organogram as a tree for the app to draw as a list (a phone has no width for the desktop's columns);
+    /// sent only when it changed for that client.</summary>
+    void PushOrg(Client c)
+    {
+        if (Side is null || c.Org is null) return;
+        var (tree, tabs) = Side.Org(c.Org);
+        JsonObject Node(OrgNode n) => new()
+        {
+            ["key"] = n.Key, ["kind"] = n.Kind.ToString().ToLowerInvariant(), ["title"] = n.Title, ["sub"] = n.Sub,
+            ["status"] = n.Status.ToString().ToLowerInvariant(), ["accent"] = n.Accent.ToString().ToLowerInvariant(),
+            ["dim"] = n.Dim, ["depth"] = n.Depth, ["canComment"] = n.CanComment, ["read"] = n.ReadComments.Count,
+            ["expanded"] = c.Org.Contains(n.Key), ["waits"] = n.WaitsBelow,
+            ["tab"] = n.Session is { } s && tabs.TryGetValue(s.Sid, out var t) ? TabId(t) : null,
+            ["at"] = n.Comment?.At.ToString("HH:mm"), ["text"] = n.Comment?.Text,
+            ["children"] = new JsonArray([.. n.Children.Select(k => (JsonNode)Node(k))]),
+        };
+        var msg = new JsonObject
+        {
+            ["type"] = "org", ["header"] = tree.Header,
+            ["manager"] = tree.Manager is { } m ? Node(m) : null,
+            ["projects"] = new JsonArray([.. tree.Projects.Select(p => (JsonNode)Node(p))]),
+        };
+        var json = msg.ToJsonString();
+        if (json == c.LastOrg) return;
+        c.LastOrg = json;
+        c.Send(msg);
+    }
 
     static string? Hex(Brush? b) => b is SolidColorBrush s
         ? (s.Color.A == 255 ? $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}{s.Color.A:X2}")
@@ -584,6 +644,10 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         }
 
         public void Send(JsonObject msg) => _out.Writer.TryWrite(msg.ToJsonString());
+
+        /// <summary>Non-null while the app shows the organogram: the card keys whose read comments it has open.</summary>
+        public HashSet<string>? Org { get; set; }
+        public string? LastOrg { get; set; }
 
         /// <summary>The Editor this page shows, if any; it watches the link while open.</summary>
         public UnityEditorLink? Editor { get; private set; }

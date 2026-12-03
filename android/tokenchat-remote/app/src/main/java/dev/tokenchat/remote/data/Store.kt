@@ -39,6 +39,9 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     private val _selected = MutableStateFlow<Int?>(null)
     private val _rows = MutableStateFlow<List<Row>>(emptyList())
     private val _projects = MutableStateFlow<Msg.Projects?>(null)
+    private val _org = MutableStateFlow<Msg.Org?>(null)
+    /** Non-null while the organogram screen is open: the cards whose read comments it lists. */
+    private var orgExpanded: Set<String>? = null
     /** Prompts typed while offline, oldest first; flushed in order on the next Live. */
     private val _outbox = MutableStateFlow<List<Queued>>(emptyList())
     private val _events = MutableSharedFlow<Msg>(extraBufferCapacity = 16)
@@ -51,6 +54,7 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     val selected: StateFlow<Int?> = _selected.asStateFlow()
     val rows: StateFlow<List<Row>> = _rows.asStateFlow()
     val projects: StateFlow<Msg.Projects?> = _projects.asStateFlow()
+    val org: StateFlow<Msg.Org?> = _org.asStateFlow()
     val outbox: StateFlow<List<Queued>> = _outbox.asStateFlow()
     /** One-shot messages: opened, turn, error, swapped. */
     val events: SharedFlow<Msg> = _events.asSharedFlow()
@@ -63,6 +67,7 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
             connection.state.collect {
                 if (it !is ConnState.Live) return@collect
                 _selected.value?.let { t -> connection.send(Ops.select(t)) }
+                orgExpanded?.let { connection.send(Ops.org(it)) }
                 flushOutbox()
             }
         }
@@ -76,7 +81,8 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
             is Msg.Snapshot -> if (m.tab == null || m.tab == _selected.value) _rows.value = m.items
             is Msg.Patch -> _rows.update { applyPatch(it, m) }
             is Msg.Projects -> _projects.value = m
-            is Msg.Opened, is Msg.TurnDone, is Msg.Error, is Msg.Swapped -> _events.tryEmit(m)
+            is Msg.Org -> _org.value = m
+            is Msg.Opened, is Msg.TurnDone, is Msg.Error, is Msg.Swapped, is Msg.Commented -> _events.tryEmit(m)
             is Msg.Unknown -> Unit
         }
     }
@@ -119,6 +125,15 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     fun decline(t: Target) = connection.send(Ops.decline(t))
     fun card(t: Target, key: String) = connection.send(Ops.card(t, key))
     fun requestProjects() = connection.send(Ops.projects())
+    fun openOrg() { val e = orgExpanded ?: emptySet(); orgExpanded = e; connection.send(Ops.org(e)) }
+    fun closeOrg() { orgExpanded = null; connection.send(Ops.orgClose()) }
+    /** Shows or hides card [key]'s read comments. */
+    fun toggleRead(key: String) {
+        val e = orgExpanded ?: emptySet()
+        orgExpanded = if (key in e) e - key else e + key
+        connection.send(Ops.org(orgExpanded!!))
+    }
+    fun comment(key: String, text: String) = connection.send(Ops.comment(key, text))
     fun swap(n: String) = connection.send(Ops.swap(n))
     fun newSession(dir: String, prompt: String, model: String?, effort: String?) =
         connection.send(Ops.new(dir, prompt, model, effort))

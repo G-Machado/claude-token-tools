@@ -36,7 +36,11 @@ fun AppRoot(
     NavHost(nav, startDestination = "sessions") {
         composable("sessions") {
             SessionsScreen(app, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } }, onNew = { sheet = true },
-                onSettings = { nav.navigate("settings") { launchSingleTop = true } })
+                onSettings = { nav.navigate("settings") { launchSingleTop = true } },
+                onOrg = { nav.navigate("org") { launchSingleTop = true } })
+        }
+        composable("org") {
+            OrgScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
         }
         composable("settings") {
             SettingsScreen(app, onBack = { nav.popBackStack() })

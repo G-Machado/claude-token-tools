@@ -192,6 +192,22 @@ data class AppBuild(val code: Int, val name: String?, val size: Long?)
 
 data class ProjectItem(val path: String, val name: String, val used: String?)
 
+/** One organogram card (TokenChat.Core OrgNode): kind manager | project | session | parked | more | comment.
+ *  [read] counts the comments the manager has read; [expanded] = those are shown as comment children. */
+data class OrgNode(
+    val key: String, val kind: String, val title: String, val sub: String, val status: String, val accent: String,
+    val dim: Boolean, val depth: Int, val canComment: Boolean, val read: Int, val expanded: Boolean, val waits: Boolean,
+    val tab: Int?, val at: String?, val text: String?, val children: List<OrgNode>,
+) {
+    companion object {
+        fun parse(o: JsonObject): OrgNode = OrgNode(
+            o.str("key") ?: "", o.str("kind") ?: "", o.str("title") ?: "", o.str("sub") ?: "", o.str("status") ?: "idle",
+            o.str("accent") ?: "none", o.bool("dim"), o.int("depth") ?: 0, o.bool("canComment"), o.int("read") ?: 0,
+            o.bool("expanded"), o.bool("waits"), o.int("tab"), o.str("at"), o.str("text"), o.objs("children").map(::parse),
+        )
+    }
+}
+
 // ---- server messages -------------------------------------------------------------------------
 
 sealed interface Msg {
@@ -205,6 +221,8 @@ sealed interface Msg {
     data class TurnDone(val tab: Int?, val title: String?, val project: String?, val snippet: String?, val error: Boolean) : Msg
     data class Projects(val model: String?, val effort: String?, val items: List<ProjectItem>) : Msg
     data class Opened(val tab: Int) : Msg
+    data class Org(val header: String, val manager: OrgNode?, val projects: List<OrgNode>) : Msg
+    data class Commented(val key: String, val ok: Boolean, val error: String?) : Msg
     data class Error(val text: String, val aid: Int?) : Msg
     /** The answer to [Ops.swap]: [error] null when the PC switched to account [n]. */
     data class Swapped(val n: String, val error: String?) : Msg
@@ -246,6 +264,8 @@ sealed interface Msg {
                 o.objs("items").map { ProjectItem(it.str("path") ?: "", it.str("name") ?: "", it.str("used")) },
             )
             "opened" -> o.int("tab")?.let { Opened(it) } ?: Unknown("opened", o)
+            "org" -> Org(o.str("header") ?: "", o.obj("manager")?.let(OrgNode::parse), o.objs("projects").map(OrgNode::parse))
+            "commented" -> Commented(o.str("key") ?: "", o.bool("ok"), o.str("error"))
             "error" -> Error(o.str("text") ?: "", o.int("aid"))
             "swapped" -> Swapped(o.str("n") ?: "", o.str("error"))
             else -> Unknown(o.str("type"), o)
@@ -295,6 +315,12 @@ object Ops {
     fun decline(t: Target) = op("decline") { target(t) }
     fun card(t: Target, key: String) = op("card") { target(t); put("key", key) }
     fun projects() = op("projects")
+    /** Show the organogram: the server sends it now and again whenever it changes, until [orgClose]. [expanded]: card
+     *  keys whose read comments to list. */
+    fun org(expanded: Set<String>) = op("org") { put("expanded", kotlinx.serialization.json.JsonArray(expanded.map { JsonPrimitive(it) })) }
+    fun orgClose() = op("org-close")
+    /** A comment on organogram card [key]: a note in the manager's inbox. */
+    fun comment(key: String, text: String) = op("comment") { put("key", key); put("text", text) }
     /** Switch the PC to plan account [n] (one the usage list shows as not active). */
     fun swap(n: String) = op("swap") { put("n", n) }
     fun new(dir: String, prompt: String, model: String?, effort: String?) = op("new") {
