@@ -196,8 +196,19 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     public bool Exited => _exitNoted;
 
     /// <summary>The pinned manager tab (<see cref="ManagerHost"/> sets it): first in the sidebar, its close asks first.</summary>
-    public bool IsManager { get => _isManager; set => Set(ref _isManager, value); }
+    public bool IsManager { get => _isManager; set { Set(ref _isManager, value); Raise(nameof(HasWorkers)); } }
     bool _isManager;
+
+    /// <summary>The manager tab's worker strip: manager/tabs.json merged with the open tabs (<see cref="ManagerHost"/> sets it).</summary>
+    public IReadOnlyList<WorkerItem> Workers { get => _workers; internal set { Set(ref _workers, value); Raise(nameof(HasWorkers)); } }
+    IReadOnlyList<WorkerItem> _workers = [];
+    public bool HasWorkers => _isManager && _workers.Count > 0;
+
+    /// <summary>The strip header's "updated 4m ago", from the file's own time.</summary>
+    public string WorkersAge { get => _workersAge; internal set => Set(ref _workersAge, value); }
+    string _workersAge = "";
+
+    void Raise(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 
     /// <summary>A reopened tab's link to its master and its lock, which a --resume has no /unpark prompt to read from.</summary>
     public void RestoreDelegate(string? topic, string? masterSid, bool locked)
