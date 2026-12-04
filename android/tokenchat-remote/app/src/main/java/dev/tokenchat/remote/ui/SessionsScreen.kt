@@ -111,7 +111,16 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
     var acting by remember { mutableStateOf<TabInfo?>(null) }   // the long-pressed row's sheet
     var renaming by remember { mutableStateOf<TabInfo?>(null) }
     var closing by remember { mutableStateOf<TabInfo?>(null) }
+    var switching by remember { mutableStateOf<dev.tokenchat.remote.data.Account?>(null) }   // the account the confirm asks about
     val context = LocalContext.current
+    // the PC's answer to a switch (from here or the limit notification): one toast, ok or the reason
+    LaunchedEffect(Unit) {
+        store.events.collect { m ->
+            if (m !is dev.tokenchat.remote.data.Msg.Swapped) return@collect
+            val who = store.usage.value.firstOrNull { it.n == m.n }?.email ?: "account ${m.n}"
+            android.widget.Toast.makeText(context, m.error?.let { "Switch failed: $it" } ?: "PC switched to $who", android.widget.Toast.LENGTH_SHORT).show()
+        }
+    }
     fun park(t: TabInfo) {
         val now = store.park(t.id)
         android.widget.Toast.makeText(context, if (now) "Parking ${t.title}" else "Offline: /park queued", android.widget.Toast.LENGTH_SHORT).show()
@@ -187,7 +196,7 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
                 if (s is ConnState.Offline && s.unauthorized) item {
                     Banner("The PC refused this phone's token.", "Re-pair") { app.unpair() }
                 }
-                if (usage.isNotEmpty()) item(key = "usage") { UsageCard(usage) }
+                if (usage.isNotEmpty()) item(key = "usage") { UsageCard(usage) { switching = it } }
                 if (attention.isNotEmpty()) {
                     item { SectionLabel("Needs you · ${attention.size}", c.yellow) }
                     items(attention, key = { "a" + it.aid }) { p -> NeedsYouCard(app, p, onOpen) }
@@ -291,6 +300,21 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
                 TextButton(enabled = store.state.value is ConnState.Live, onClick = { store.close(t.id); closing = null }) { Text("Close", color = c.red) }
             },
             dismissButton = { TextButton(onClick = { closing = null }) { Text("Cancel") } },
+        )
+    }
+
+    switching?.let { a ->
+        AlertDialog(
+            onDismissRequest = { switching = null },
+            title = { Text("Switch the PC's account?") },
+            text = {
+                Text("Switch to ${a.email ?: "account ${a.n}"} (5h ${a.five.pct}, 7d ${a.seven.pct}). " +
+                    "The cache is per account: every warm window rewrites its conversation at 2x on the next turn. Park big ones first.")
+            },
+            confirmButton = {
+                TextButton(enabled = store.state.value is ConnState.Live, onClick = { store.swap(a.n); switching = null }) { Text("Switch") }
+            },
+            dismissButton = { TextButton(onClick = { switching = null }) { Text("Cancel") } },
         )
     }
 }
@@ -410,7 +434,7 @@ private fun SessionRow(s: SideRow.Session, tab: TabInfo?, unread: Boolean, now: 
 
 /** Plan limits per account, as the PC's sidebar header: 5h and 7d bars with % and time to reset. Others fold under the active one. */
 @Composable
-private fun UsageCard(accounts: List<dev.tokenchat.remote.data.Account>) {
+private fun UsageCard(accounts: List<dev.tokenchat.remote.data.Account>, onSwitch: (dev.tokenchat.remote.data.Account) -> Unit) {
     val c = LocalTokenColors.current
     var open by androidx.compose.runtime.saveable.rememberSaveable { mutableStateOf(false) }
     val shown = if (open) accounts else accounts.take(1)
@@ -425,6 +449,10 @@ private fun UsageCard(accounts: List<dev.tokenchat.remote.data.Account>) {
                     (if (a.active) "● " else "○ ") + (a.email ?: "account ${a.n}"),
                     fontSize = 12.sp, color = if (a.active) c.text else c.faint, maxLines = 1,
                     overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis, modifier = Modifier.weight(1f),
+                )
+                if (!a.active) Text(
+                    "Switch", fontSize = 12.sp, color = c.blue,
+                    modifier = Modifier.clickable { onSwitch(a) }.padding(horizontal = 8.dp, vertical = 2.dp),
                 )
                 if (a === accounts.first() && accounts.size > 1) Text(if (open) "▴" else "+${accounts.size - 1} ▾", fontSize = 11.sp, color = c.faint)
             }
