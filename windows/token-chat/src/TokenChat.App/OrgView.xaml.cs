@@ -106,9 +106,10 @@ public partial class OrgView : UserControl
         var chip = n.Kind == OrgKind.Project && n.Dim;
         var title = new TextBlock
         {
-            Text = n.Kind == OrgKind.Parked ? "◦ " + n.Title : n.Title, FontSize = flat ? 11.5 : 12.5,
+            Text = n.Kind == OrgKind.Parked ? "◦ " + n.Title : n.Title, FontSize = flat ? 12 : 13,
             FontWeight = n.Kind is OrgKind.Manager or OrgKind.Project ? FontWeights.SemiBold : FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = n.Title, // the whole title when the card trims it
         };
         title.SetResourceReference(TextBlock.ForegroundProperty, flat ? "Dim" : "Text");
         var head = new DockPanel { LastChildFill = true };
@@ -137,7 +138,7 @@ public partial class OrgView : UserControl
         body.Children.Add(head);
         if (!flat && n.Sub.Length > 0)
         {
-            var sub = new TextBlock { Text = n.Sub, FontSize = 11, Margin = new Thickness(0, chip ? 1 : 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            var sub = new TextBlock { Text = n.Sub, FontSize = 11.5, Margin = new Thickness(0, chip ? 1 : 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             sub.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
             body.Children.Add(sub);
         }

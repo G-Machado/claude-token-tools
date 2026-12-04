@@ -97,7 +97,7 @@ public class OrgModelTests
         var col = Assert.Single(t.Projects);
         Assert.False(col.Dim);
         // the one with no cwd matches by name and is not a second column
-        Assert.Equal(["c", "a", "e"], col.Children.Where(n => n.Kind == OrgKind.Parked).Select(n => n.Title));
+        Assert.Equal(["C", "A", "E"], col.Children.Where(n => n.Kind == OrgKind.Parked).Select(n => n.Title));
         Assert.Equal("+2 parked", col.Children.Single(n => n.Kind == OrgKind.More).Title);
         Assert.Equal("1 open · 1.5M · 5 parked (2 stale)", col.Sub);
     }
@@ -105,7 +105,8 @@ public class OrgModelTests
     [Fact]
     public void Line_shows_only_what_is_known()
     {
-        Assert.Equal("live · ctx 84k · cache 41m · 650k", OrgModel.Line(new("s", "s", "C:\\", Live: true, CtxK: 84.2, CacheLeftMin: 41, Cost: 650_000)));
+        Assert.Equal("live · 84k context · 650k spent", OrgModel.Line(new("s", "s", "C:\\", Live: true, CtxK: 84.2, CacheLeftMin: 41, Cost: 650_000)));
+        Assert.Equal("cools in 6m", OrgModel.Line(new("s", "s", "C:\\", CacheLeftMin: 6)));
         Assert.Equal("cold", OrgModel.Line(new("s", "s", "C:\\", CacheLeftMin: 0)));
         Assert.Equal("", OrgModel.Line(new("s", "s", "C:\\", Status: OrgStatus.Exited, CacheLeftMin: 10)));
         Assert.Equal("12M", OrgModel.Tokens(12_300_000));

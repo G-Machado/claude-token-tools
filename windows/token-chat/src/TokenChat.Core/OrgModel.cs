@@ -146,7 +146,7 @@ public static class OrgModel
             foreach (var p in list.Take(ParkedShown))
                 col.Children.Add(new OrgNode
                 {
-                    Kind = OrgKind.Parked, Key = "K:" + g.Key + ":" + p.Topic, Title = p.Topic, Parked = p, Dim = true,
+                    Kind = OrgKind.Parked, Key = "K:" + g.Key + ":" + p.Topic, Title = SessionTitle.Humanise(p.Topic) ?? p.Topic, Parked = p, Dim = true,
                     Sub = Age(p.AgeMin) + (p.Stale ? " · stale" : ""),
                 });
             if (list.Count > ParkedShown)
@@ -249,9 +249,10 @@ public static class OrgModel
     {
         var parts = new List<string>();
         if (s.Live) parts.Add("live");
-        if (s.CtxK > 0) parts.Add("ctx " + s.CtxK.ToString("0", CultureInfo.InvariantCulture) + "k");
-        if (s.Status != OrgStatus.Exited && s.CacheLeftMin >= 0) parts.Add(s.CacheLeftMin == 0 ? "cold" : $"cache {s.CacheLeftMin}m");
-        if (s.Cost > 0) parts.Add(Tokens(s.Cost));
+        if (s.CtxK > 0) parts.Add(s.CtxK.ToString("0", CultureInfo.InvariantCulture) + "k context");
+        // the cache clock only matters when it is about to run out: "cools in 6m", then "cold"
+        if (s.Status != OrgStatus.Exited && s.CacheLeftMin is >= 0 and < 10) parts.Add(s.CacheLeftMin == 0 ? "cold" : $"cools in {s.CacheLeftMin}m");
+        if (s.Cost > 0) parts.Add(Tokens(s.Cost) + " spent");
         return string.Join(" · ", parts);
     }
 
@@ -280,12 +281,12 @@ public sealed record OrgPlacement(IReadOnlyList<(OrgNode Node, OrgRect Rect)> Bo
 /// project growing down like a file tree; projects with only parked strands as a grid of chips at the bottom.</summary>
 public static class OrgLayout
 {
-    public const double Pad = 24, CardW = 232, ColGap = 28, LevelGap = 40, RowGap = 8, Indent = 18, Spine = 12, ChipH = 44,
+    public const double Pad = 24, CardW = 248, ColGap = 28, LevelGap = 40, RowGap = 10, Indent = 18, Spine = 12, ChipH = 44,
         Gutter = 12, LabelH = 26;
 
     public static double HeightOf(OrgKind k) => k switch
     {
-        OrgKind.Parked or OrgKind.More => 30, OrgKind.Session => 50, OrgKind.Comment => 46, _ => 54,
+        OrgKind.Parked or OrgKind.More => 30, OrgKind.Session => 52, OrgKind.Comment => 46, _ => 54,
     };
 
     /// <summary>Columns per band for a width: at least one.</summary>
