@@ -610,6 +610,9 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     /// <summary>The window's close for a session row, set by MainWindow.</summary>
     public Action<SessionTab>? CloseTab { get; set; }
 
+    /// <summary>One message to every connected phone (the auto-switch's "swapped"). UI thread.</summary>
+    public void Broadcast(JsonObject message) { foreach (var c in _clients) c.Send(message); }
+
     static string? Pick(string? v) => v is { Length: > 0 and < 40 } && v.All(ch => char.IsLetterOrDigit(ch) || ch is '-' or '.' or '[' or ']') ? v : null;
 
     JsonObject Projects() => new()

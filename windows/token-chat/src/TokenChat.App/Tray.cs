@@ -19,11 +19,27 @@ sealed class Tray : IDisposable
 
     Action? _click;
 
-    public Tray(Window window, RemoteServer remote, Updater updater)
+    public Tray(Window window, RemoteServer remote, Updater updater, AutoSwitcher autoSwitch)
     {
         _window = window;
         var menu = new ContextMenuStrip();
         menu.Items.Add("Open TokenChat", null, (_, _) => Bring());
+        // the auto-switch's off switch; the threshold lives in ~/.claude/tokenchat-autoswap.json
+        var auto = new ToolStripMenuItem($"Auto-switch account at {autoSwitch.Settings.Pct:0}% of 5h")
+            { Checked = autoSwitch.Settings.On, CheckOnClick = true };
+        auto.CheckedChanged += (_, _) => autoSwitch.SetOn(auto.Checked);
+        menu.Opening += (_, _) =>
+        {
+            var s = AutoSwapSettings.Load();
+            auto.Text = $"Auto-switch account at {s.Pct:0}% of 5h";
+            if (auto.Checked != s.On) auto.Checked = s.On;
+        };
+        menu.Items.Add(auto);
+        autoSwitch.Notify += (title, text, warning) =>
+        {
+            _click = null;
+            _icon!.ShowBalloonTip(15_000, title, text, warning ? ToolTipIcon.Warning : ToolTipIcon.Info);
+        };
         // the page on the LAN: a click turns it on and shows where and the code; on, a click turns it off.
         // On or off is remembered, so a restart (the updater's too) brings it back for a phone away from home.
         var saved = RemoteSettings.Load();

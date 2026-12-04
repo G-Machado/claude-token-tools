@@ -60,9 +60,15 @@ public static class SessionControl
     public static async Task<string?> SwitchAccountAsync(string n)
     {
         if (FindBash() is not { } bash) return "Git Bash not found";
-        return await RunAsync(bash, ["-lc", "cswap switch \"$1\" >/dev/null 2>&1 && rm -f ~/.claude/.cswap-usage.json", "cswap", n])
+        var error = await RunAsync(bash, ["-lc", "cswap switch \"$1\" >/dev/null 2>&1 && rm -f ~/.claude/.cswap-usage.json", "cswap", n])
             is (0, _) ? null : $"cswap switch {n} failed";
+        if (error is null) LastSwitchAt = DateTimeOffset.UtcNow;
+        return error;
     }
+
+    /// <summary>The last switch that worked, from any path (header, phone, limit swap, auto-switch): the auto-switch's
+    /// cooldown, since the new account's numbers are stale until cswap polls it again.</summary>
+    public static DateTimeOffset LastSwitchAt { get; private set; } = DateTimeOffset.MinValue;
 
     /// <summary>What a switch costs the open windows: the cache is per account, so every warm window over the floor
     /// loses its conversation half and rewrites it at 2x; the shared tier still reads (token-widget.ps1 Switch-Account,
