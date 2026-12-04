@@ -293,16 +293,8 @@
                                 <Button Content="&#9635;" Style="{StaticResource Glyph}" FontSize="11" Padding="6,0,0,0"
                                         ToolTip="Unity Editor: scene, hierarchy, inspector" Click="OnEditorRow"
                                         Visibility="{Binding IsUnity, Converter={StaticResource Shown}}"/>
-                                <!-- the pinned manager session: always open, kept warm -->
-                                <Border Style="{StaticResource Pill}" Background="{StaticResource Green}" Margin="8,0,0,0"
-                                        Visibility="{Binding IsManager, Converter={StaticResource Shown}}" ToolTip="manager session: pinned, kept live">
-                                    <TextBlock Text="MGR" Foreground="{StaticResource Card}" Style="{StaticResource Fig}" FontSize="9" FontWeight="Bold"/>
-                                </Border>
-                                <!-- master plan mode: a master's M and its delegates and asks -->
-                                <Border Style="{StaticResource Pill}" Background="{StaticResource Blue}" Margin="8,0,0,0"
-                                        Visibility="{Binding IsMaster, Converter={StaticResource Shown}}" ToolTip="master session">
-                                    <TextBlock Text="M" Foreground="{StaticResource Card}" Style="{StaticResource Fig}" FontSize="9" FontWeight="Bold"/>
-                                </Border>
+                                <!-- no MGR / M pills (2026-12-04): the title names the session, the manager group is pinned first,
+                                     and a master says so in its summary -->
                                 <TextBlock Text="{Binding MasterSummary}" FontSize="10" Foreground="{StaticResource Faint}" Margin="6,0,0,0"
                                            VerticalAlignment="Center" Visibility="{Binding IsMaster, Converter={StaticResource Shown}}"/>
                                 <!-- a parent: its delegates' count, a click folds them under its row -->

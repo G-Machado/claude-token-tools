@@ -56,14 +56,30 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     public string? Topic
     {
         get => _topic;
-        internal set { _topic = value; WatchPlan(); }
+        internal set { _topic = value; WatchPlan(); Retitled(); }
     }
     string? _topic;
     public string? ParentSid { get; }
 
     /// <summary>Haiku's name for what the session works on now (<see cref="Titler"/>); the sidebar keeps it by session id.</summary>
-    public string? AutoTitle { get => _autoTitle; internal set => Set(ref _autoTitle, value); }
+    public string? AutoTitle { get => _autoTitle; internal set { Set(ref _autoTitle, value); Retitled(); } }
     string? _autoTitle;
+    /// <summary>A name the user typed in the widget or with /rename (token-sessions nick_from typed/renamed).</summary>
+    public string? UserName { get => _userName; internal set { Set(ref _userName, value); Retitled(); } }
+    string? _userName;
+    /// <summary>The short title of the manager board task this session owns (<see cref="SessionTitle.Board"/>).</summary>
+    public string? BoardTitle { get => _boardTitle; internal set { Set(ref _boardTitle, value); Retitled(); } }
+    string? _boardTitle;
+    /// <summary>The one title everything shows: the row, the organogram, the phone, session-titles.tsv for the agents.</summary>
+    public string DisplayTitle => SessionTitle.Pick(TitlePinned ? AutoTitle : UserName, BoardTitle, AutoTitle, Topic, Title);
+    string? _shown;
+    void Retitled()
+    {
+        var now = DisplayTitle;
+        if (now == _shown) return;
+        _shown = now;
+        PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(DisplayTitle)));
+    }
     /// <summary>The user named the session (the phone's Rename): Haiku leaves the title alone from then on.</summary>
     public bool TitlePinned { get; internal set; }
 
@@ -71,6 +87,7 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     {
         TitlePinned = true;
         AutoTitle = title;
+        Retitled();
     }
 
     readonly List<string> _prompts = [];
@@ -571,7 +588,7 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
         if (st is null) { MasterSummary = ""; return; }
         var asks = _mirrors.Keys.Count(q => q.State == QuestionState.Pending);
         var n = Math.Max(ds.Count, st.Delegates.Count);
-        MasterSummary = $"{n} delegate{(n == 1 ? "" : "s")}" + (ds.Count(d => d.State == "working") is > 0 and var w ? $" · {w} running" : "")
+        MasterSummary = "master" + (n > 0 ? $" · {n} delegate{(n == 1 ? "" : "s")}" : "") + (ds.Count(d => d.State == "working") is > 0 and var w ? $" · {w} running" : "")
                         + (asks > 0 ? $" · {asks} ask{(asks == 1 ? "" : "s")}" : "");
     }
 

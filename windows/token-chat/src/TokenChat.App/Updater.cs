@@ -193,7 +193,7 @@ sealed class Updater : INotifyPropertyChanged
     List<SessionTab> Reopenable() => _tabs.Where(t => !t.HandedOff && !t.IsReplay).ToList();
 
     static string Describe(SessionTab t) =>
-        (t.AutoTitle ?? t.Title) + (t.Waiting ? " (waits on your answer)" : t.Queued.Count > 0 ? " (messages queued)" : " (working)");
+        t.DisplayTitle + (t.Waiting ? " (waits on your answer)" : t.Queued.Count > 0 ? " (messages queued)" : " (working)");
 
     /// <summary>Manifest first, then the helper; the window closes only once the helper is running, so a failed start
     /// leaves everything open as it was.</summary>

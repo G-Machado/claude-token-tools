@@ -219,6 +219,7 @@ SRCFILE="$CL/token-tools-src"            # the clone install.sh came from
 UPDCHECK="${TOKEN_UPDATE_CHECK:-1}"      # 0 disables the check entirely
 UPDEVERY="${TOKEN_UPDATE_EVERY:-86400}"  # seconds between checks
 NICKS="$CL/token-nicks.tsv"              # sid -> the name typed for that session
+STITLES="$CL/session-titles.tsv"         # sid name project title, written by TokenChat
 EXTF="$CL/token-extend.tsv"              # sid -> extension marks allowed, and spent
 # sid -> which account that session is actually spending. Derived, not looked
 # up: a session started before a cswap switch keeps the credentials it opened
@@ -1321,7 +1322,10 @@ prompt_of() {
     # A third: a prompt sent over stream-json (TokenChat, claude -p) has no
     # origin at all, it says promptSource sdk. Tool results and interrupts
     # carry neither marker. Missing it titled every TokenChat tab the same way.
-    /"origin":\{"kind":"human"\}|"promptSource":"sdk"/ {
+    # A slash command sent that way (/unpark, the only prompt of a handoff or
+    # dispatched tab) carries turnOrigin sdk and no promptSource (2026-12-04);
+    # a peer message is turnOrigin peer, so it still does not count.
+    /"origin":\{"kind":"human"\}|"promptSource":"sdk"|"turnOrigin":"sdk"/ {
       if (match($0, /"content":\[\{"type":"text","text":"/)) { }
       else if (match($0, /"message":\{"role":"user","content":"/)) { }
       else next
@@ -1334,7 +1338,8 @@ prompt_of() {
       if (mode == "first" && utopic == "" && t ~ /<command-name>\/unpark<\/command-name>/ \
           && match(t, /<command-args>[^<]*<\/command-args>/)) {
         utopic = substr(t, RSTART + 14, RLENGTH - 29)
-        sub(/^ +/, "", utopic); sub(/ +$/, "", utopic) }
+        sub(/^ +/, "", utopic); sub(/ +$/, "", utopic)
+        sub(/ +--(handoff|delegate)$/, "", utopic) }
       if (t == "" || t ~ /^</ || t ~ /^\[Request interrupted/) next
       if (mode == "first") { ft = t; exit }
       l = t }
@@ -2740,7 +2745,7 @@ emit_json() {
       -v o5h="$O_5H" -v o7d="$O_7D" -v oday="$O_DAY" -v ttl="$TTL" -v ctxmax="$CTXMAX" \
       -v s7o="$S7O" -v s7w="$S7W" -v s7r="$S7R" \
       -v hf="$HF" \
-      -v obud="$OBUD" -v gbud="$GBUD" -v price="$PRICE_IN" -v daycap="$DAYCAP" -v nicks="$NICKS" \
+      -v obud="$OBUD" -v gbud="$GBUD" -v price="$PRICE_IN" -v daycap="$DAYCAP" -v nicks="$NICKS" -v stitles="$STITLES" \
       -v extf="$EXTF" -v extdef="$EXT_DEFAULT" -v extmax="$EXT_MAX" \
       -v blocked="$(blocks_list)" \
       -v limf="$LIMF" -v acctmap="$ACCTMAP" \
@@ -2914,6 +2919,12 @@ emit_json() {
       nnm = (nf[3] != "") ? nf[3] : ((nf[2] ~ /^[0-9]+$/) ? "" : nf[2])
       if (nnm != "") NICK[nf[1]] = nnm }
     close(nicks)
+    # The one human title TokenChat shows for the session (SessionTitle.cs):
+    # sid, ListAgents name, project, title. Agents read it as human_title.
+    while ((getline sl < stitles) > 0) {
+      if (sl ~ /^#/) continue
+      split(sl, sf, "\t"); if (sf[1] != "" && sf[4] != "") STT[sf[1]] = sf[4] }
+    close(stitles)
     # Growth is a per-session delta, so the rows have to be walked in order.
     # Only the tail is kept - a sparkline of forty cycles is a smear.
     if (hf != "") {
@@ -3183,6 +3194,8 @@ emit_json() {
       printf "\"name\":%s,\"nick\":%s,\"named\":%d,\"nick_from\":%s,\"cli_title\":%s,\"topic\":%s,\"project\":%s,", \
         jstr(R[i,6]), jstr(nk), (R[i,1] in NICK) ? 1 : 0, jstr(nkf), jstr(R[i,54]), jstr(R[i,53]), jstr(R[i,9])
       printf "\"cwd\":%s,\"title\":%s,\"last_prompt\":%s,", jstr(junesc(R[i,30])), jstr(R[i,10]), jstr(R[i,17])
+      ht = (R[i,15] in STT) ? STT[R[i,15]] : nk
+      printf "\"human_title\":%s,\"display\":%s,", jstr(ht), jstr(R[i,9] " · " ht)
       printf "\"transcript\":%s,", jstr(R[i,16])
       printf "\"idle_min\":%d,\"cache_left_min\":%d,\"touched_min\":%d,", R[i,3] + 0, R[i,4] + 0, R[i,29] + 0
       # Straight from Claude Code, not derived: "" and null where the payload

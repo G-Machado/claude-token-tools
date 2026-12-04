@@ -159,7 +159,7 @@ public sealed class Sidebar
     {
         if (e.PropertyName is nameof(SessionTab.Row) or nameof(SessionTab.State) or nameof(SessionTab.Waiting)
             or nameof(SessionTab.IsMaster) or nameof(SessionTab.MasterSummary) or nameof(SessionTab.DelegateState)
-            or nameof(SessionTab.HandedFrom) or nameof(SessionTab.AutoTitle) or nameof(SessionTab.IsManager)) Schedule();
+            or nameof(SessionTab.HandedFrom) or nameof(SessionTab.DisplayTitle) or nameof(SessionTab.IsManager)) Schedule();
     }
 
     /// <summary>Every tab sets its Row on its own clock and the feed lands on a pool thread: one rebuild per burst.</summary>
@@ -179,6 +179,7 @@ public sealed class Sidebar
         var feed = SessionTab.Feed.Value.Snapshot;
         Usage.Set(feed);
         Record();
+        ShareTitles(feed);
         var parents = ParentTabs();
         var kids = _tabs.Where(parents.ContainsKey).ToLookup(t => parents[t]);
         IEnumerable<SessionTab> Below(SessionTab t) => kids[t].SelectMany(c => Below(c).Prepend(c));
@@ -201,8 +202,8 @@ public sealed class Sidebar
             {
                 JsonObject? s = null;
                 if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
-                // Haiku's title, else the topic, names the session; the tab's title (its folder) is then the project
-                var nick = t.AutoTitle ?? Str(s, "nick");
+                // one title (SessionTab.DisplayTitle); the group header above already names the project
+                var nick = t.DisplayTitle;
                 var children = kids[t].ToList();
                 var shut = children.Count > 0 && t.SessionId is { } id && Groups.Folded.Contains(SessionGroups.SubId(id));
                 // folded, the parent goes yellow while a delegate under it waits, as a folded group's header does; a card
@@ -210,7 +211,7 @@ public sealed class Sidebar
                 bool Yours(SessionTab c) => c.Waiting && !c.AsksMaster;
                 var waiting = Yours(t) || (shut && Below(t).Any(Yours));
                 var reported = t.SessionId is { } rs && _reported.Contains(rs);
-                want.Add((t, i => i.Set(nick.Length > 0 ? nick : t.Title, nick.Length > 0 ? t.Title : "", t.ProjectBrush,
+                want.Add((t, i => i.Set(nick, named ? t.Title : "", t.ProjectBrush,
                     waiting ? "waiting" : t.State, t.Row, s, named ? name : "", depth, children.Count, shut, reported,
                     t.IsMaster, t.MasterSummary, t.DelegateState, t.IsManager)));
                 if (!shut) foreach (var c in children) Emit(c, depth + 1);
@@ -283,6 +284,27 @@ public sealed class Sidebar
             else if (t.TitlePinned && Groups.Named.Add(sid)) changed = true;
         }
         if (changed) Write();
+    }
+
+    string? _sharedTitles;
+
+    /// <summary>Each tab's title from the board and the user's own names, then every open tab's title out to
+    /// session-titles.tsv for the agents (bin/token-title.js, token-sessions --json): rewritten only when a row changed.</summary>
+    void ShareTitles(FeedSnapshot? feed)
+    {
+        var rows = new List<SessionTitle.Row>();
+        foreach (var t in _tabs)
+        {
+            JsonObject? s = null;
+            if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
+            t.BoardTitle = SessionTitle.Board(t.Topic, t.SessionId);
+            t.UserName = Str(s, "nick_from") is "typed" or "renamed" ? Str(s, "nick") : null;
+            if (t.SessionId is { } id) rows.Add(new(id, Str(s, "name"), t.Title, t.DisplayTitle));
+        }
+        var text = SessionTitle.Format(rows);
+        if (!App.SharesTitles || text == _sharedTitles) return;
+        try { SessionTitle.Write(rows); _sharedTitles = text; }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>A parent sid, or the sid of the tab here that took it over by handover.</summary>
@@ -361,11 +383,11 @@ public sealed class Sidebar
         {
             JsonObject? s = null;
             if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
-            var nick = t.AutoTitle ?? Str(s, "nick");
+            var nick = t.DisplayTitle;
             var cost = s?["cost"] as JsonObject;
             var id = Id(t);
             tabs[id] = t;
-            sessions.Add(new OrgSession(id, nick.Length > 0 ? nick : t.Title, t.Options.WorkingDirectory,
+            sessions.Add(new OrgSession(id, nick, t.Options.WorkingDirectory,
                 parents.TryGetValue(t, out var p) ? Id(p) : null, t.IsManager, t.IsMaster, t.IsLive,
                 OrgModel.StatusOf(t.State, t.Waiting, t.AsksMaster, t.DelegateState, t.Exited), SidebarItem.Num(s, "context_k"),
                 s?["cache_left_min"] is null ? -1 : Math.Max(0, (int)SidebarItem.Num(s, "cache_left_min") - age),

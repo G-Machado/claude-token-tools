@@ -10,6 +10,9 @@ namespace TokenChat.App;
 /// [directory]: opens a tab in directory (resuming sid, sending text first), or a replay of fixture, else the start screen. With TokenChat already running, the request goes to that window and this process exits.</summary>
 public partial class App : Application
 {
+    /// <summary>This process owns the single instance, so it writes session-titles.tsv (a --preview or --standalone does not).</summary>
+    public static bool SharesTitles { get; private set; }
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -17,6 +20,8 @@ public partial class App : Application
         // --preview and --standalone run beside a live TokenChat: they neither claim the instance nor forward to it.
         var beside = request.Preview is not null || request.Standalone;
         var first = !beside && SingleInstance.Claim();
+        // only the window that owns the instance speaks for the session titles the agents read
+        SharesTitles = first;
         if (!beside && !first && SingleInstance.Forward(request))
         {
             Shutdown();

@@ -539,7 +539,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         ["usage"] = UsageRows(),
         ["tabs"] = new JsonArray([.. tabs.Select(t => (JsonNode)new JsonObject
         {
-            ["id"] = TabId(t), ["title"] = t.AutoTitle ?? t.Title, ["project"] = t.ProjectKey,
+            ["id"] = TabId(t), ["title"] = t.DisplayTitle, ["project"] = t.ProjectKey,
             ["color"] = t.ProjectBrush is SolidColorBrush b ? $"#{b.Color.R:X2}{b.Color.G:X2}{b.Color.B:X2}" : null,
             ["state"] = t.State, ["status"] = t.Status, ["waiting"] = t.Waiting, ["ready"] = t.IsReady,
             ["step"] = t.State == "working" ? RemoteProjection.Step(t.Transcript.Items) : null,
@@ -570,7 +570,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 if (!_aids.TryGetValue(item, out var aid)) { _aids[item] = aid = ++_nextAid; _byAid[aid] = (t, item); }
                 o["aid"] = aid;
                 o["tab"] = TabId(t);
-                o["title"] = t.AutoTitle ?? t.Title;
+                o["title"] = t.DisplayTitle;
                 o["project"] = t.ProjectKey;
                 o["color"] = Hex(t.ProjectBrush);
                 pending.Add(o);
@@ -596,7 +596,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             var text = t.Items.OfType<AssistantTextItem>().LastOrDefault()?.Text ?? "";
             ended.Add(new JsonObject
             {
-                ["type"] = "turn", ["tab"] = TabId(t), ["title"] = t.AutoTitle ?? t.Title, ["project"] = t.ProjectKey,
+                ["type"] = "turn", ["tab"] = TabId(t), ["title"] = t.DisplayTitle, ["project"] = t.ProjectKey,
                 ["snippet"] = text.Length > 200 ? text[..200] + "…" : text,
                 ["error"] = t.Items.OfType<TurnItem>().LastOrDefault()?.IsError ?? false,
             });
