@@ -76,7 +76,6 @@
             </Setter>
         </Style>
         <Style x:Key="ChartCard" TargetType="Border">
-            <Setter Property="Width" Value="420"/>
             <Setter Property="Margin" Value="0,0,10,10"/>
             <Setter Property="Padding" Value="12,9,14,8"/>
             <Setter Property="CornerRadius" Value="6"/>
@@ -103,7 +102,7 @@
             <Setter Property="VerticalAlignment" Value="Center"/>
         </Style>
         <DataTemplate x:Key="TileTemplate" DataType="{x:Type local:Tile}">
-            <Border Width="196" Margin="0,0,10,10" Padding="12,9,12,10" CornerRadius="6" Background="{StaticResource Card}"
+            <Border Margin="0,0,10,10" Padding="12,9,12,10" CornerRadius="6" Background="{StaticResource Card}"
                     BorderBrush="{StaticResource Line}" BorderThickness="1">
                 <StackPanel>
                     <TextBlock Text="{Binding Label}" Foreground="{StaticResource Faint}" FontSize="10.5"/>
@@ -114,7 +113,7 @@
             </Border>
         </DataTemplate>
         <DataTemplate x:Key="GradeTemplate" DataType="{x:Type local:GradeCell}">
-            <Border Width="196" Margin="0,0,10,10" Padding="12,9,12,10" CornerRadius="6" Background="{StaticResource Card}"
+            <Border Margin="0,0,10,10" Padding="12,9,12,10" CornerRadius="6" Background="{StaticResource Card}"
                     BorderBrush="{Binding Brush}" BorderThickness="1">
                 <Grid>
                     <Grid.ColumnDefinitions>
@@ -159,14 +158,19 @@
         </Grid>
 
         <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" MaxWidth="900"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
             <StackPanel Margin="20,0,10,20">
                 <TextBlock x:Name="GradesLabel" Text="grades · this 7 days; the ring is the 7 before" Foreground="{StaticResource Faint}" FontSize="10.5" Margin="0,2,0,6"/>
-                <Border Style="{StaticResource ChartCard}" Width="850" Padding="14,10,18,10">
+                <Border Style="{StaticResource ChartCard}" Padding="14,10,18,10">
                     <local:GradeBands x:Name="Bands"/>
                 </Border>
                 <ItemsControl x:Name="Grades" ItemTemplate="{StaticResource GradeTemplate}">
                     <ItemsControl.ItemsPanel>
-                        <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                        <ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
                 </ItemsControl>
                 <TextBlock x:Name="NoGrades" Text="no grades yet: token-sessions has not written its feed" Foreground="{StaticResource Faint}"
@@ -177,7 +181,7 @@
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
                             <Border Margin="0,0,10,6" Padding="12,7,12,8" CornerRadius="6" Background="{StaticResource YellowTint}"
-                                    BorderBrush="{StaticResource Yellow}" BorderThickness="2,0,0,0" MaxWidth="830" HorizontalAlignment="Left">
+                                    BorderBrush="{StaticResource Yellow}" BorderThickness="2,0,0,0">
                                 <TextBlock Text="{Binding}" Foreground="{StaticResource Text}" FontSize="12" TextWrapping="Wrap"/>
                             </Border>
                         </DataTemplate>
@@ -185,18 +189,18 @@
                 </ItemsControl>
                 <TextBlock x:Name="AllGood" Text="every grade is B or better: nothing to change this week" Foreground="{StaticResource Dim}"
                            FontSize="12" Visibility="Collapsed"/>
-                <Border Height="1" Background="{StaticResource Line}" Width="850" HorizontalAlignment="Left" Margin="0,16,0,10"/>
+                <Border Height="1" Background="{StaticResource Line}" Margin="0,16,10,10"/>
                 <CheckBox x:Name="FoldOverview" Style="{StaticResource Fold}" Content="overview" Tag="totals for the range"/>
                 <StackPanel Visibility="{Binding IsChecked, ElementName=FoldOverview, Converter={StaticResource Shown}}" Margin="0,2,0,12">
                     <ItemsControl x:Name="Tiles" ItemTemplate="{StaticResource TileTemplate}">
                         <ItemsControl.ItemsPanel>
-                            <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            <ItemsPanelTemplate><UniformGrid Columns="4"/></ItemsPanelTemplate>
                         </ItemsControl.ItemsPanel>
                     </ItemsControl>
                 </StackPanel>
                 <CheckBox x:Name="FoldProgress" Style="{StaticResource Fold}" Content="progress since TokenChat" Tag="whole history"/>
                 <StackPanel Visibility="{Binding IsChecked, ElementName=FoldProgress, Converter={StaticResource Shown}}" Margin="0,2,0,12">
-                    <WrapPanel>
+                    <UniformGrid Columns="2">
                         <Border Style="{StaticResource ChartCard}">
                             <StackPanel>
                                 <TextBlock x:Name="ProgressTitle" Text="before and since TokenChat" Style="{StaticResource ChartTitle}"/>
@@ -210,7 +214,7 @@
                                     </Grid.ColumnDefinitions>
                                     <TextBlock Grid.Column="1" Text="before" Style="{StaticResource Cell}" Foreground="{StaticResource Faint}"/>
                                     <TextBlock Grid.Column="2" Text="TokenChat" Style="{StaticResource Cell}" Foreground="{StaticResource Faint}"/>
-                                    <TextBlock Grid.Column="3" Text="terminal" Style="{StaticResource Cell}" Foreground="{StaticResource Faint}"/>
+                                    <TextBlock x:Name="TermHead" Grid.Column="3" Text="terminal" Style="{StaticResource Cell}" Foreground="{StaticResource Faint}"/>
                                 </Grid>
                                 <ItemsControl x:Name="ProgressRows">
                                     <ItemsControl.ItemTemplate>
@@ -268,12 +272,14 @@
                                 <local:BarChart x:Name="WeekChurnChart" Height="120" Grouped="True"/>
                             </StackPanel>
                         </Border>
-                    </WrapPanel>
+                    </UniformGrid>
                 </StackPanel>
                 <CheckBox x:Name="FoldCharts" Style="{StaticResource Fold}" Content="usage charts" Tag="per day, window size, projects"/>
                 <StackPanel Visibility="{Binding IsChecked, ElementName=FoldCharts, Converter={StaticResource Shown}}" Margin="0,2,0,12">
-                    <WrapPanel>
-                        <Border Style="{StaticResource ChartCard}">
+                    <Grid>
+                        <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                        <Border Style="{StaticResource ChartCard}" Grid.Row="0" Grid.Column="0">
                             <StackPanel>
                                 <TextBlock Text="weighted tokens per day" Style="{StaticResource ChartTitle}"/>
                                 <TextBlock Style="{StaticResource Legend}">
@@ -285,7 +291,7 @@
                                 <local:BarChart x:Name="DailyChart" Height="150"/>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource ChartCard}">
+                        <Border Style="{StaticResource ChartCard}" Grid.Row="0" Grid.Column="1">
                             <StackPanel>
                                 <TextBlock Text="cycles per day by budget class" Style="{StaticResource ChartTitle}"/>
                                 <TextBlock Style="{StaticResource Legend}">
@@ -297,40 +303,41 @@
                                 <local:BarChart x:Name="ClassChart" Height="150"/>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource ChartCard}">
+                        <Border Style="{StaticResource ChartCard}" Grid.Row="1" Grid.Column="0">
                             <StackPanel>
                                 <TextBlock Text="window size at each cycle's end" Style="{StaticResource ChartTitle}"/>
                                 <TextBlock Style="{StaticResource Legend}" Text="cycles per 20k of context; the dashed line is the cut bar"/>
                                 <local:BarChart x:Name="ContextChart" Height="150"/>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource ChartCard}">
+                        <Border Style="{StaticResource ChartCard}" Grid.Row="1" Grid.Column="1">
                             <StackPanel>
                                 <TextBlock Text="waste: cache rewrites per day" Style="{StaticResource ChartTitle}"/>
                                 <TextBlock x:Name="CommandsText" Style="{StaticResource Legend}"/>
                                 <local:BarChart x:Name="ChurnChart" Height="150"/>
                             </StackPanel>
                         </Border>
-                        <Border Style="{StaticResource ChartCard}" Width="850">
+                        <Border Style="{StaticResource ChartCard}" Grid.Row="2" Grid.ColumnSpan="2">
                             <StackPanel>
                                 <TextBlock Text="weighted tokens by project" Style="{StaticResource ChartTitle}"/>
                                 <TextBlock Style="{StaticResource Legend}" Text="$ and sessions after each bar"/>
                                 <local:BarChart x:Name="ProjectChart" Horizontal="True"/>
                             </StackPanel>
                         </Border>
-                    </WrapPanel>
+                    </Grid>
                 </StackPanel>
                 <CheckBox x:Name="FoldHours" Style="{StaticResource Fold}" Content="when you work" Tag="weekday by hour"/>
                 <StackPanel Visibility="{Binding IsChecked, ElementName=FoldHours, Converter={StaticResource Shown}}" Margin="0,2,0,12">
-                    <Border Style="{StaticResource ChartCard}" Width="850">
+                    <Border Style="{StaticResource ChartCard}">
                         <StackPanel>
                             <TextBlock Text="when you work: weighted tokens by weekday and hour" Style="{StaticResource ChartTitle}"/>
-                            <TextBlock Style="{StaticResource Legend}" Text="local time a cycle's prompt was sent; darker is more spend"/>
+                            <TextBlock Style="{StaticResource Legend}" x:Name="HourLegend" Text="local time a cycle's prompt was sent; brighter is more spend"/>
                             <local:HeatMap x:Name="HourMap" Height="150"/>
                         </StackPanel>
                     </Border>
                 </StackPanel>
             </StackPanel>
+            </Grid>
         </ScrollViewer>
     </Grid>
 </UserControl>
