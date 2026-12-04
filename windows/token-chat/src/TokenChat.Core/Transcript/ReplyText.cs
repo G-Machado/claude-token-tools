@@ -27,12 +27,18 @@ public static partial class ReplyText
 
     static string TidyLine(string line)
     {
+        // "**You do**" or "**Next:**" alone on its line is a heading the model wrote in bold: draw it as one,
+        // so a long reply breaks into sections instead of one grey wall
+        if (BoldLine().Match(line) is { Success: true } h) return "### " + h.Groups[1].Value.TrimEnd(':', ' ');
         line = DashItem().Replace(line, "$1* ");
         line = Tag().Replace(line, m => m.Groups[1].Value + (char.ToLowerInvariant(m.Groups[2].Value[0]) == 'a' ? "? " : "✓ "));
         return line.Contains("**", StringComparison.Ordinal) && line.Contains('`')
             ? Bold().Replace(line, m => m.Value.Replace("`", "", StringComparison.Ordinal))
             : line;
     }
+
+    [GeneratedRegex(@"^\*\*(?=\S)([^*\n]{1,60}?)(?<=\S)\*\*:?\s*$")]
+    private static partial Regex BoldLine();
 
     [GeneratedRegex(@"^(\s*)- ")]
     private static partial Regex DashItem();

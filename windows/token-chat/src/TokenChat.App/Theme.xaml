@@ -453,13 +453,14 @@
          Blockquote, TableHeader, EvenTableRow. Code blocks are AvalonEdit editors; App lifts their colours. -->
     <Style x:Key="Markdown" TargetType="FlowDocument">
         <Setter Property="FontFamily" Value="{StaticResource Ui}"/>
-        <Setter Property="FontSize" Value="13"/>
+        <Setter Property="FontSize" Value="13.5"/>
+        <Setter Property="LineHeight" Value="20"/>
         <Setter Property="Foreground" Value="{StaticResource Text}"/>
         <Setter Property="PagePadding" Value="0"/>
         <Setter Property="TextAlignment" Value="Left"/>
         <Style.Resources>
             <Style TargetType="Paragraph">
-                <Setter Property="Margin" Value="0,3,0,7"/>
+                <Setter Property="Margin" Value="0,2,0,10"/>
                 <Style.Triggers>
                     <Trigger Property="Tag" Value="Heading1">
                         <Setter Property="FontSize" Value="18"/>
@@ -472,9 +473,9 @@
                         <Setter Property="Margin" Value="0,10,0,5"/>
                     </Trigger>
                     <Trigger Property="Tag" Value="Heading3">
-                        <Setter Property="FontSize" Value="13.5"/>
+                        <Setter Property="FontSize" Value="14"/>
                         <Setter Property="FontWeight" Value="SemiBold"/>
-                        <Setter Property="Margin" Value="0,8,0,4"/>
+                        <Setter Property="Margin" Value="0,14,0,4"/>
                     </Trigger>
                     <Trigger Property="Tag" Value="Heading4">
                         <Setter Property="FontWeight" Value="SemiBold"/>
@@ -533,8 +534,14 @@
                 <Setter Property="Cursor" Value="Hand"/>
             </Style>
             <Style TargetType="List">
-                <Setter Property="Margin" Value="0,2,0,7"/>
+                <Setter Property="Margin" Value="0,0,0,10"/>
                 <Setter Property="Padding" Value="22,0,0,0"/>
+                <Style.Resources>
+                    <!-- a list item's paragraph: a little air between items, not the 10px between paragraphs -->
+                    <Style TargetType="Paragraph">
+                        <Setter Property="Margin" Value="0,1,0,4"/>
+                    </Style>
+                </Style.Resources>
             </Style>
             <Style TargetType="BlockUIContainer">
                 <Setter Property="Margin" Value="0,4,0,8"/>

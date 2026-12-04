@@ -15,6 +15,12 @@ public class ReplyTextTests
     [InlineData("Confirmed: not a list item", "Confirmed: not a list item")]
     [InlineData("```\n- kept\n**`kept`**\n```\n- after", "```\n- kept\n**`kept`**\n```\n* after")]
     [InlineData("a `**x**` code span", "a `**x**` code span")]
+    [InlineData("**You do**\nthen", "### You do\nthen")]
+    [InlineData("**Next:**", "### Next")]
+    [InlineData("**Done**:", "### Done")]
+    [InlineData("**Bold** lead-in sentence", "**Bold** lead-in sentence")]
+    [InlineData("  **indented** stays", "  **indented** stays")]
+    [InlineData("```\n**kept**\n```", "```\n**kept**\n```")]
     public void TidyFixesWhatMdXamlMisdraws(string markdown, string expected) =>
         Assert.Equal(expected, ReplyText.Tidy(markdown));
 

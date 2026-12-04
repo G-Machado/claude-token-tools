@@ -115,6 +115,7 @@
         <DataTemplate DataType="{x:Type t:AssistantTextItem}">
             <StackPanel>
                 <md:MarkdownScrollViewer Markdown="{Binding Body}" MarkdownStyle="{StaticResource Markdown}" Margin="0,4,0,2"
+                                         MaxWidth="760" HorizontalAlignment="Left" local:ReplyShape.Enabled="True"
                                          VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
                 <StackPanel MaxWidth="760" HorizontalAlignment="Left">
                     <ContentControl Content="{Binding Sections.Done}" Focusable="False"/>
