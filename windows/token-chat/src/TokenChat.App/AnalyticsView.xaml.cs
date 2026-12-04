@@ -23,6 +23,7 @@ public partial class AnalyticsView : UserControl
 
     List<SessionSummary> _sessions = [];
     Progress? _progress;
+    PokeLog _pokes = PokeLog.Empty;
     int _version;
 
     public AnalyticsView()
@@ -43,10 +44,12 @@ public partial class AnalyticsView : UserControl
         var watch = Stopwatch.StartNew();
         // Unchanged transcripts come from the cache, so a second showing costs the directory walk.
         var sessions = await Task.Run(() => UsageOverview.Load(Root));
+        var pokes = await Task.Run(() => PokeLog.Load(Path.Combine(Path.GetDirectoryName(Root)!, "token-poke.log")));
         if (version != _version) return;
         _sessions = sessions;
+        _pokes = pokes;
         _progress = ProgressReport.Build(sessions);
-        Status.Text = $"{sessions.Count} transcripts read in {watch.Elapsed.TotalSeconds:0.0}s · terminal and TokenChat alike";
+        Status.Text = F($"{sessions.Count} transcripts read in {watch.Elapsed.TotalSeconds:0.0}s · terminal and TokenChat alike");
         Render();
     }
 
@@ -58,13 +61,15 @@ public partial class AnalyticsView : UserControl
         // The feed's cut bar when there is one; 242k is where it sat when this was written.
         var cutK = SessionTab.Feed.Value.Snapshot?.Overall?["cut_k"] is System.Text.Json.Nodes.JsonValue c
             && c.TryGetValue<double>(out var k) && k > 0 ? k : 242;
-        var grades = RangeGrades.Build(_sessions, Range, DateTimeOffset.Now, cutK);
+        var now = DateTimeOffset.Now;
+        var grades = RangeGrades.Build(_sessions, Range, now, cutK, _pokes);
+        var fig = RangeGrades.Measure(_sessions, UsageOverview.Since(Range, now), now, now, cutK, _pokes);
         GradesLabel.Text = Range switch
         {
-            OverviewRange.Week => "grades � this 7 days; the ring is the 7 before",
-            OverviewRange.Month => "grades � this 30 days; the ring is the 30 before",
-            _ => "grades � everything on disk",
-        };
+            OverviewRange.Week => "grades · this 7 days; the ring is the 7 before",
+            OverviewRange.Month => "grades · this 30 days; the ring is the 30 before",
+            _ => "grades · everything on disk",
+        } + Pokes(fig);
         Grades.ItemsSource = grades.Select(g => new GradeCell(g.Axis, g.Letter, g.Previous is { } p ? $"was {p}" : "",
             g.Value, g.Meaning, GradeBrush(g.Letter))).ToList();
         Bands.Grades = grades;
@@ -76,14 +81,20 @@ public partial class AnalyticsView : UserControl
         if (_progress is { } progress) ShowProgress(progress);
         HourMap.Format = Tokens;
         HourMap.Values = o.Hours;
+        HourLegend.Text = "local time a cycle's prompt was sent; brighter is more spend"
+            + (o.Hours.Max() is > 0 and var top ? $", the brightest {Tokens(top)} weighted" : "");
         Charts(o, Num(SessionTab.Feed.Value.Snapshot?.Overall?["cut_k"]) is > 0 and var cut ? cut * 1000 : 242_000);
     }
 
     void ShowProgress(Progress p)
     {
         ProgressTitle.Text = p.Adopted is { } on
-            ? $"before and since TokenChat ({on:MMM d}) · {p.Before.Cycles} / {p.SinceTokenChat.Cycles} / {p.SinceTerminal.Cycles} cycles"
+            ? F($"before and since TokenChat ({on:MMM d}) · cycles: {p.Before.Cycles} before, {p.SinceTokenChat.Cycles} TokenChat")
+              + (p.SinceTerminal.Cycles > 0 ? F($", {p.SinceTerminal.Cycles} terminal") : "")
             : "no TokenChat cycles yet: everything counts as before";
+        // no terminal cycles since TokenChat: a column of dashes says nothing, so it goes
+        var term0 = p.SinceTerminal.Cycles == 0;
+        TermHead.Visibility = term0 ? Visibility.Collapsed : Visibility.Visible;
         var (good, bad, flat) = ((Brush)FindResource("Green"), (Brush)FindResource("Red"), (Brush)FindResource("Faint"));
         string Pct(double v) => v.ToString("0%", Inv);
         // lowerIsBetter decides the colour; under 3% either way reads as no change
@@ -101,7 +112,7 @@ public partial class AnalyticsView : UserControl
             var (cc, cb) = Delta(p.SinceTokenChat);
             var (tc, tb) = Delta(p.SinceTerminal);
             string Val(Efficiency e) => e.Cycles == 0 ? "-" : show(pick(e));
-            return new(metric, tip, Val(p.Before), Val(p.SinceTokenChat), cc, cb, Val(p.SinceTerminal), tc, tb);
+            return new(metric, tip, Val(p.Before), Val(p.SinceTokenChat), cc, cb, term0 ? "" : Val(p.SinceTerminal), tc, tb);
         }
         ProgressRows.ItemsSource = new List<ProgressRow>
         {
@@ -115,8 +126,10 @@ public partial class AnalyticsView : UserControl
 
         string Week(DateOnly monday) => monday.ToString("MMM d", Inv);
         var (term, chat) = ((Brush)FindResource("Dim"), (Brush)FindResource("Blue"));
+        var after = p.Weeks.Zip(p.Weeks.Skip(1), (a, b) => (b.Monday, Gap: b.Monday.DayNumber - a.Monday.DayNumber > 7))
+            .Where(x => x.Gap).Select(x => x.Monday).ToHashSet();
         Bar WeekBar(WeekEfficiency w, Func<Efficiency, double> pick, Func<double, string> show) =>
-            new(Week(w.Monday), [new(pick(w.Terminal), term), new(pick(w.TokenChat), chat)],
+            new((after.Contains(w.Monday) ? "…" : "") + Week(w.Monday), [new(pick(w.Terminal), term), new(pick(w.TokenChat), chat)],
                 $"week of {Week(w.Monday)}: terminal {(w.Terminal.Cycles > 0 ? show(pick(w.Terminal)) : "-")} ({w.Terminal.Cycles} cycles)" +
                 $" · TokenChat {(w.TokenChat.Cycles > 0 ? show(pick(w.TokenChat)) : "-")} ({w.TokenChat.Cycles} cycles)");
         WeekCostChart.Format = Tokens;
@@ -145,12 +158,12 @@ public partial class AnalyticsView : UserControl
         [
             new(d.Usage.Input, input), new(d.Usage.CacheRead * 0.05, read), new(d.Usage.CacheWrite * 2.0, write),
             new(d.Usage.Output * 5.0, output),
-        ], $"{d.Day:ddd MMM d}: {Tokens(d.Weighted)} weighted, {Usd(d.CostUsd)}\n" +
+        ], F($"{d.Day:ddd MMM d}: {Tokens(d.Weighted)} weighted, {Usd(d.CostUsd)}\n") +
            $"output {Tokens(d.Usage.Output * 5.0)} · write {Tokens(d.Usage.CacheWrite * 2.0)} · read {Tokens(d.Usage.CacheRead * 0.05)}")).ToList();
 
         ClassChart.Bars = o.Days.Select(d => new Bar(Day(d.Day),
             d.Classes.Select((n, i) => new Segment(n, classBrushes[i])).ToList(),
-            $"{d.Day:ddd MMM d}: recon {d.Classes[0]} · change {d.Classes[1]} · feature {d.Classes[2]} · over {d.Classes[3]}")).ToList();
+            F($"{d.Day:ddd MMM d}: recon {d.Classes[0]} · change {d.Classes[1]} · feature {d.Classes[2]} · over {d.Classes[3]}"))).ToList();
 
         // 20k buckets out to the larger of the biggest window and two past the cut bar; the last holds the rest
         const double step = 20_000;
@@ -158,13 +171,13 @@ public partial class AnalyticsView : UserControl
         var counts = new int[buckets];
         foreach (var c in o.Contexts) counts[Math.Min(buckets - 1, (int)(c / step))]++;
         ContextChart.Marker = cut / step;
-        ContextChart.MarkerLabel = $"cut {cut / 1000:0}k";
-        ContextChart.Bars = counts.Select((n, i) => new Bar(i % 5 == 0 ? $"{i * step / 1000:0}k" : "", [new(n, n == 0 ? input : i * step >= cut ? B("Red") : output)],
-            $"{i * step / 1000:0}k–{(i + 1) * step / 1000:0}k{(i == buckets - 1 ? "+" : "")}: {n} cycles")).ToList();
+        ContextChart.MarkerLabel = F($"cut {cut / 1000:0}k");
+        ContextChart.Bars = counts.Select((n, i) => new Bar(i % 5 == 0 ? F($"{i * step / 1000:0}k") : "", [new(n, n == 0 ? input : i * step >= cut ? B("Red") : output)],
+            F($"{i * step / 1000:0}k–{(i + 1) * step / 1000:0}k{(i == buckets - 1 ? "+" : "")}: {n} cycles"))).ToList();
 
         ChurnChart.Format = Tokens;
         ChurnChart.Bars = o.Days.Select(d => new Bar(Day(d.Day), [new(d.Churn, write)],
-            $"{d.Day:ddd MMM d}: {Tokens(d.Churn)} weighted rewriting context already there")).ToList();
+            F($"{d.Day:ddd MMM d}: {Tokens(d.Churn)} weighted rewriting context already there"))).ToList();
         CommandsText.Text = "in range: " + string.Join(" · ", o.Commands.Select(c => $"/{c.Key} {c.Value}"));
 
         ProjectChart.Bars = o.Projects.Take(12).Select(p => new Bar(p.Project, [new(p.Weighted, output)],
@@ -179,10 +192,10 @@ public partial class AnalyticsView : UserControl
     {
         var u = o.Usage;
         var w = new[] { u.Input * 1.0, u.CacheWrite * 2.0, u.CacheRead * 0.05, u.Output * 5.0 };
-        string Share(int i) => o.Weighted > 0 ? $"{w[i] / o.Weighted:P0}" : "-";
+        string Share(int i) => o.Weighted > 0 ? (w[i] / o.Weighted).ToString("0%", Inv) : "-";
         var today = o.Days.FirstOrDefault(d => d.Day == DateOnly.FromDateTime(DateTime.Now));
         var cap = double.TryParse(Environment.GetEnvironmentVariable("TOKEN_DAY_CAP"), Inv, out var c) ? c : 3_500_000;
-        var span = o.Since is null ? "since the first transcript" : $"since {o.Since.Value.LocalDateTime:MMM d}";
+        var span = o.Since is null ? "since the first transcript" : F($"since {o.Since.Value.LocalDateTime:MMM d}");
         return
         [
             new("spend", (o.Unpriced > 0 ? "≈" : "") + Usd(o.CostUsd),
@@ -192,14 +205,22 @@ public partial class AnalyticsView : UserControl
             new("sessions", o.Sessions.ToString(Inv), $"{o.Cycles} cycles, {span}"),
             new("median cycle", Usd(o.MedianCycleUsd),
                 $"recon {o.Classes[BudgetClass.Recon]} · change {o.Classes[BudgetClass.Change]} · feature {o.Classes[BudgetClass.Feature]} · over {o.Classes[BudgetClass.Over]}"),
-            new("cache hit", $"{o.HitRate:P1}", $"read {Tokens(u.CacheRead)} · written {Tokens(u.CacheWrite)}"),
-            new("TokenChat", $"{o.TokenChatShare:P0}", "of weighted spend; the rest ran in terminal claude"),
+            new("cache hit", o.HitRate.ToString("0.0%", Inv), $"read {Tokens(u.CacheRead)} · written {Tokens(u.CacheWrite)}"),
+            new("TokenChat", o.TokenChatShare.ToString("0%", Inv), "of weighted spend; the rest ran in terminal claude"),
         ];
     }
 
+    /// <summary>The cycles this machine typed on its own: renewals are out of the grades, auto-parks are in but named.</summary>
+    static string Pokes(RangeGrades.Figures f) =>
+        (f.Renewals > 0 ? F($" · {f.Renewals} keep-alive renewals left out") : "")
+        + (f.Parks > 0 ? F($" · {f.Parks} auto-park cycles, {f.ParkShare:0.#}% of spend") : "");
+
     Brush GradeBrush(string letter) => GradeBands.BrushOf(this, letter);
 
-    static string Usd(double v) => v >= 100 ? $"${v:0}" : $"${v:0.00}".Replace(',', '.');
+    static string Usd(double v) => "$" + v.ToString(v >= 100 ? "0" : "0.00", Inv);
+
+    /// <summary>Interpolation in the invariant culture: under pt-BR the page mixed "1,5%" with "0.11".</summary>
+    static string F(FormattableString s) => s.ToString(Inv);
 
     static string Tokens(double v) => v >= 1e6 ? (v / 1e6).ToString("0.0", Inv) + "M"
         : v >= 1e3 ? (v / 1e3).ToString("0", Inv) + "k" : v.ToString("0", Inv);

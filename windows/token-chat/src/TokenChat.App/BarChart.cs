@@ -119,14 +119,22 @@ public sealed class BarChart : FrameworkElement
         {
             var mx = Math.Round(plot.Left + m * slot) + 0.5;
             dc.DrawLine(new Pen(Res("Red"), 1) { DashStyle = DashStyles.Dash }, new Point(mx, plot.Top), new Point(mx, plot.Bottom));
-            if (MarkerLabel is { } ml) dc.DrawText(Text(ml, Res("Red")), new Point(mx + 4, plot.Top));
+            if (MarkerLabel is { } ml)
+            {
+                // on a card-coloured chip: the label sits over the bars it marks and was unreadable on them
+                var t = Text(ml, Res("Red"));
+                dc.DrawRectangle(Res("Card"), null, new Rect(mx + 1, plot.Top, t.Width + 6, t.Height));
+                dc.DrawText(t, new Point(mx + 4, plot.Top));
+            }
         }
     }
 
     void RenderRows(DrawingContext dc)
     {
         var max = Math.Max(_bars.Max(b => b.Total), 1e-9);
-        var area = Math.Max(1, ActualWidth - LabelColumn - 110);
+        // room for the widest note, so the longest bar keeps its "$ · sessions" instead of running them off the edge
+        var notes = _bars.Select(b => b.Note is { } n ? Text(n, Res("Dim")).Width : 0).DefaultIfEmpty(0).Max();
+        var area = Math.Max(1, ActualWidth - LabelColumn - Math.Max(40, notes + 12));
         for (var i = 0; i < _bars.Count; i++)
         {
             var top = i * Row;
