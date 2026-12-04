@@ -859,6 +859,10 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     /// <summary>A turn's result has arrived; the handed-off session waits on this before it is disposed.</summary>
     public event Action? TurnEnded;
 
+    /// <summary>The session's newest rate_limit_event and when it came: the live 5h pct, fresher than cswap's poll.</summary>
+    public TokenChat.Core.Protocol.RateLimitEvent? RateLimit => _session?.RateLimit;
+    public DateTimeOffset RateLimitAt => _session?.RateLimitAt ?? DateTimeOffset.MinValue;
+
     static readonly string AutoHandoffLog = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), ".claude", "token-auto-handoff.log");
 
     /// <summary>Auto-handoff: at a turn's end, once the context is past the collect's cut bar (cut_no, where carrying the

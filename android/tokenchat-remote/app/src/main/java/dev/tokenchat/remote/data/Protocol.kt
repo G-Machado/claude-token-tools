@@ -225,7 +225,8 @@ sealed interface Msg {
     data class Commented(val key: String, val ok: Boolean, val error: String?) : Msg
     data class Error(val text: String, val aid: Int?) : Msg
     /** The answer to [Ops.swap]: [error] null when the PC switched to account [n]. */
-    data class Swapped(val n: String, val error: String?) : Msg
+    /** [auto]: the PC switched by itself at its 5h threshold; [detail] says what it cost the open windows. */
+    data class Swapped(val n: String, val error: String?, val auto: Boolean = false, val detail: String? = null) : Msg
     data class Unknown(val type: String?, val raw: JsonObject) : Msg
 
     companion object {
@@ -267,7 +268,7 @@ sealed interface Msg {
             "org" -> Org(o.str("header") ?: "", o.obj("manager")?.let(OrgNode::parse), o.objs("projects").map(OrgNode::parse))
             "commented" -> Commented(o.str("key") ?: "", o.bool("ok"), o.str("error"))
             "error" -> Error(o.str("text") ?: "", o.int("aid"))
-            "swapped" -> Swapped(o.str("n") ?: "", o.str("error"))
+            "swapped" -> Swapped(o.str("n") ?: "", o.str("error"), o.bool("auto"), o.str("detail"))
             else -> Unknown(o.str("type"), o)
         }
     }

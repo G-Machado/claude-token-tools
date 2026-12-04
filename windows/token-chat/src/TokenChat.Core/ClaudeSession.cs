@@ -39,6 +39,8 @@ public sealed class ClaudeSession : IAsyncDisposable
     /// <summary>One per result so far, for the Analytics tab; the list is swapped whole on each result.</summary>
     public IReadOnlyList<TurnRecord> Turns => _recorder.Turns;
     public RateLimitEvent? RateLimit { get; private set; }
+    /// <summary>When <see cref="RateLimit"/> arrived: an event from before an account switch describes the old account.</summary>
+    public DateTimeOffset RateLimitAt { get; private set; }
     public InitEvent? Init { get; private set; }
     /// <summary>initialize response: account, models, commands, agents, pid.</summary>
     public JsonObject? InitializeInfo { get; private set; }
@@ -211,7 +213,7 @@ public sealed class ClaudeSession : IAsyncDisposable
                 Init = i;
                 PermissionMode = i.PermissionMode == "default" ? "manual" : i.PermissionMode;
                 break;
-            case RateLimitEvent r: RateLimit = r; break;
+            case RateLimitEvent r: RateLimit = r; RateLimitAt = DateTimeOffset.UtcNow; break;
             case PermissionRequest p: _openPrompts[p.RequestId] = 0; break;
             case QuestionRequest q: _openPrompts[q.RequestId] = 0; break;
             case PromptCancelledEvent c: _openPrompts.TryRemove(c.RequestId, out _); break;

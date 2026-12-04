@@ -25,7 +25,8 @@ public partial class MainWindow : Window
         var remote = new RemoteServer(_tabs, Dispatcher);
         _updater = new Updater(this, _tabs, Snapshot);
         UpdatePill.DataContext = _updater;
-        var tray = new Tray(this, remote, _updater);
+        var autoSwitch = new AutoSwitcher(_tabs, Dispatcher) { Broadcast = remote.Broadcast };
+        var tray = new Tray(this, remote, _updater, autoSwitch);
         Closed += (_, _) => { tray.Dispose(); _ = remote.StopAsync(); };
         _sidebar = new Sidebar(_tabs);
         remote.Side = _sidebar;

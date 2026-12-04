@@ -36,8 +36,12 @@ object LimitAlerts {
             app.store.events.filterIsInstance<Msg.Swapped>().collect { s ->
                 if (!Alerts.canPost(app)) return@collect
                 NotificationManagerCompat.from(app).notify(ID_LIMIT, base(app)
-                    .setContentTitle(if (s.error == null) "Switched to account ${s.n}" else "Swap failed")
-                    .setContentText(s.error ?: "New prompts run on account ${s.n}")
+                    .setContentTitle(when {
+                        s.error != null -> if (s.auto) "PC auto-switch failed" else "Swap failed"
+                        s.auto -> "PC auto-switched to account ${s.n}"
+                        else -> "Switched to account ${s.n}"
+                    })
+                    .setContentText(s.error ?: s.detail ?: "New prompts run on account ${s.n}")
                     .setSilent(true).setTimeoutAfter(if (s.error == null) 6_000 else 0).build())
             }
         }
