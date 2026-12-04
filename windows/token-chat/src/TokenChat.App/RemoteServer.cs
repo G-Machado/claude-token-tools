@@ -545,6 +545,13 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             ["step"] = t.State == "working" ? RemoteProjection.Step(t.Transcript.Items) : null,
             ["sid"] = t.SessionId, ["last"] = t.LastActivityUtc.ToString("o"),
             ["snippet"] = RemoteProjection.Snippet(t.Transcript.Items), ["pinned"] = t.TitlePinned,
+            // the manager tab's worker strip, for a phone/web strip to draw; null on every other tab
+            ["workers"] = t.HasWorkers ? new JsonArray([.. t.Workers.Select(w => (JsonNode)new JsonObject
+            {
+                ["name"] = w.Name, ["project"] = w.Project, ["task"] = w.Task, ["doing"] = w.Doing, ["needs"] = w.NeedsUser,
+                ["state"] = w.State, ["status"] = w.Status, ["ctx"] = w.Ctx, ["tab"] = w.Tab is { } wt ? TabId(wt) : null,
+            })]) : null,
+            ["workersAge"] = t.HasWorkers ? t.WorkersAge : null,
         })]),
     };
 

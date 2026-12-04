@@ -327,6 +327,18 @@ public partial class SessionView : UserControl
         StripGlyph.Text = open ? "▸ " : "▾ ";
     }
 
+    void OnFoldWorkers(object sender, MouseButtonEventArgs e)
+    {
+        var open = WorkerRows.Visibility == Visibility.Visible;
+        WorkerRows.Visibility = open ? Visibility.Collapsed : Visibility.Visible;
+        WorkersGlyph.Text = open ? "▸ " : "▾ ";
+    }
+
+    void OnOpenWorker(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.DataContext is WorkerItem { Tab: { } t }) SessionTab.Show(t);
+    }
+
     static SessionTab? DelegateOf(object sender) => (sender as FrameworkElement)?.DataContext as SessionTab;
 
     void OnOpenDelegate(object sender, RoutedEventArgs e)

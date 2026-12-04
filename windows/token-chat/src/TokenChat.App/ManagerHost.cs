@@ -49,6 +49,7 @@ sealed class ManagerHost
             _watch.EnableRaisingEvents = true;
         }
         catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException) { _watch = null; }
+        StartWorkers(_cfg);
         Tick();
     }
 
@@ -56,6 +57,79 @@ sealed class ManagerHost
     {
         _timer?.Stop();
         _watch?.Dispose();
+        _workersTimer?.Stop();
+        _workersDebounce?.Stop();
+        _tabsWatch?.Dispose();
+    }
+
+    // the worker strip: manager/tabs.json re-read on change (debounced; the manager writes .tmp then replace), re-merged
+    // with the open tabs every 5 s for busy/ctx, the board's status read at most every 30 s
+    FileSystemWatcher? _tabsWatch;
+    DispatcherTimer? _workersTimer, _workersDebounce;
+    ManagerTabsFile? _tabsFile;
+    bool _tabsBadLogged;
+    Dictionary<string, string> _board = [];
+    DateTime _boardAt = DateTime.MinValue;
+
+    void StartWorkers(ManagerConfig cfg)
+    {
+        _workersDebounce = new DispatcherTimer(TimeSpan.FromMilliseconds(300), DispatcherPriority.Background, (_, _) =>
+        {
+            _workersDebounce!.Stop();
+            RefreshWorkers(reread: true);
+        }, _dispatcher);
+        _workersDebounce.Stop();
+        _workersTimer = new DispatcherTimer(TimeSpan.FromSeconds(5), DispatcherPriority.Background, (_, _) => RefreshWorkers(false), _dispatcher);
+        _workersTimer.Start();
+        try
+        {
+            var dir = Path.GetDirectoryName(ManagerTabs.PathIn(cfg.Cwd))!;
+            Directory.CreateDirectory(dir);
+            _tabsWatch = new FileSystemWatcher(dir) { NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName };
+            FileSystemEventHandler poke = (_, _) => _dispatcher.BeginInvoke(() => { _workersDebounce.Stop(); _workersDebounce.Start(); });
+            _tabsWatch.Changed += poke;
+            _tabsWatch.Created += poke;
+            _tabsWatch.Renamed += (s, e) => poke(s, e);
+            _tabsWatch.EnableRaisingEvents = true;
+        }
+        catch (Exception e) when (e is IOException or ArgumentException or UnauthorizedAccessException)
+        {
+            _tabsWatch = null;
+            ManagerLog.Append($"tabs.json watch off: {e.Message}");
+        }
+    }
+
+    void RefreshWorkers(bool reread)
+    {
+        if (_cfg is not { } cfg || _tab is not { } tab) return;
+        if (reread || _tabsFile is null) ReadTabs(cfg);
+        if (DateTime.UtcNow - _boardAt > TimeSpan.FromSeconds(30))
+        {
+            _board = ManagerTabs.BoardStatus(SessionTitle.BoardDir);
+            _boardAt = DateTime.UtcNow;
+        }
+        if (_tabsFile is not { } f) { tab.Workers = []; tab.WorkersAge = ""; return; }
+        var open = _tabs.Where(t => t != tab && !t.HandedOff && !t.IsReplay)
+            .Select(t => (Live: new LiveTab(t.SessionId, t.Topic, t.Busy, t.Row?.Ctx ?? ""), Tab: t)).ToList();
+        var rows = ManagerTabs.Merge(f, open.Select(o => o.Live), _board)
+            .Select(v => WorkerItem.From(v, open.FirstOrDefault(o => ReferenceEquals(o.Live, v.Live)).Tab)).ToList();
+        if (!rows.SequenceEqual(tab.Workers)) tab.Workers = rows;
+        tab.WorkersAge = ManagerTabs.Age(f.Updated, DateTime.Now);
+    }
+
+    void ReadTabs(ManagerConfig cfg)
+    {
+        var path = ManagerTabs.PathIn(cfg.Cwd);
+        string json;
+        try
+        {
+            if (!File.Exists(path)) { _tabsFile = null; return; }
+            json = File.ReadAllText(path);
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return; } // mid-replace: the next event or tick reads it
+        if (ManagerTabs.Parse(json) is { } parsed) { _tabsFile = parsed; _tabsBadLogged = false; return; }
+        if (!_tabsBadLogged) ManagerLog.Append($"tabs.json not in the contract shape: last good rows kept ({path})");
+        _tabsBadLogged = true;
     }
 
     /// <summary>True for the manager tab: its close asks first.</summary>
@@ -86,6 +160,7 @@ sealed class ManagerHost
         _tab.TurnEnded += OnTurnEnded;
         _sent = false;
         _turnEnded = false;
+        RefreshWorkers(reread: true);
     }
 
     void Release()
@@ -93,6 +168,7 @@ sealed class ManagerHost
         if (_tab is null) return;
         _tab.TurnEnded -= OnTurnEnded;
         _tab.IsManager = false;
+        _tab.Workers = [];
         _tab = null;
     }
 
