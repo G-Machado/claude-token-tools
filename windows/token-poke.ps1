@@ -257,7 +257,16 @@ elseif (-not $PSBoundParameters.ContainsKey('Text') -or -not $Text) {
   $mk = Get-Marks $Short
   $left = $mk.allowed - $mk.used - 1
   if ($left -lt 0) { $left = 0 }
-  $bits = @("{0} of {1} marks left after this" -f $left, $mk.allowed)
+  # A live master (token-master/<sid>.json "live": true) has no budget: the
+  # renewer gives it used+99 unless its row says 0. Printing the raw row here
+  # read "0 of 2 marks left" on every renewal of a02fd787 (2026-12-06).
+  $live = $false
+  if ($Short -and $mk.allowed -ne 0) {
+    foreach ($mf in @(Get-ChildItem -Path (Join-Path $CL 'token-master') -Filter ("{0}*.json" -f $Short) -ErrorAction SilentlyContinue)) {
+      if ((Get-Content $mf.FullName -Raw -ErrorAction SilentlyContinue) -match '"live"\s*:\s*true') { $live = $true; break }
+    }
+  }
+  $bits = if ($live) { @('live master') } else { @("{0} of {1} marks left after this" -f $left, $mk.allowed) }
   if ($ContextK -ge 0)     { $bits += "{0}k" -f $ContextK }
   if ($CacheLeftMin -ge 0) { $bits += "{0}m from lapsing" -f $CacheLeftMin }
   $Text = "[auto-renew: {0}] reply with only: ok" -f ($bits -join ', ')

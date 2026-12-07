@@ -5875,11 +5875,29 @@ min_ctx() {  # min_ctx <short>
   if is_live "$1"; then printf '0'; else printf '%s' "$EXT_MIN_CTX"; fi
 }
 
-ext_allowed() {  # ext_allowed <short>
+# The allowance as stored, never the live master's synthetic one. This is what
+# gets written back: persisting used+99 once clobbered a person's
+# `--extend <sid> 0` with 143 (a02fd787, 2026-12-06) and would hand a master
+# that stops being live a hundred marks it was never given.
+ext_allowed_raw() {  # ext_allowed_raw <short>
   local v=""
-  if is_live "$1"; then printf '%s' $(( $(ext_used "$1") + 99 )); return; fi
   [ -f "$EXTF" ] && v=$(awk -F'\t' -v s="$1" '$1 == s { print $2; exit }' "$EXTF" 2>/dev/null)
   case "${v:-}" in ''|*[!0-9]*) printf '%s' "$EXT_DEFAULT" ;; *) printf '%s' "$v" ;; esac
+}
+ext_allowed() {  # ext_allowed <short>
+  # A live master never runs out - unless its row says 0 outright. That is the
+  # documented "leave this window alone" (--extend <sid> 0, also what
+  # token-master.js retire/handoff run), and it has to beat live, or the
+  # renewer keeps a master warm that its person already let go.
+  if is_live "$1"; then
+    if [ -f "$EXTF" ] && awk -F'\t' -v s="$1" '$1 == s { f = ($2 == "0"); exit } END { exit !f }' "$EXTF" 2>/dev/null; then
+      printf '0'
+    else
+      printf '%s' $(( $(ext_used "$1") + 99 ))
+    fi
+    return
+  fi
+  ext_allowed_raw "$1"
 }
 ext_used() {  # ext_used <short>
   local v=""
@@ -5998,8 +6016,13 @@ blocks_list() {
 # than rejected - a key held down should stop at the end, not error.
 set_extend() {  # set_extend <sid> <+1|-1|N>
   local sid="${1:0:8}" arg="${2:-+1}" a u rel=0
-  [ -n "$sid" ] || { printf 'token-sessions: --extend needs a session id\n' >&2; return 2; }
-  a=$(ext_allowed "$sid"); u=$(ext_used "$sid")
+  # A session id, not whatever came first: a bare `--extend 0` used to write a
+  # row for a session called "0" (token-extend.tsv, 2026-12-06).
+  case "$sid" in
+    [0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]) ;;
+    *) printf 'token-sessions: --extend needs a session id (8+ hex chars), got "%s"\n' "${1:-}" >&2; return 2 ;;
+  esac
+  a=$(ext_allowed_raw "$sid"); u=$(ext_used "$sid")  # raw: a live master's used+99 must not be saved
   case "$arg" in
     +*) a=$(( a + ${arg#+} )); rel=1 ;;
     -*) a=$(( a - ${arg#-} )); rel=1 ;;
@@ -6143,7 +6166,7 @@ renew_session() {  # renew_session <sid> [dry]
     printf '%s\t%s\tFAIL\t%s\t%s\t%s\n' "$(date +%FT%T)" "$short" "$ctx" "$rd" "$wr" >> "$RENEWLOG"
     return 1
   fi
-  write_ext "$short" "$allow" "$(( used + 1 ))"
+  write_ext "$short" "$(ext_allowed_raw "$short")" "$(( used + 1 ))"
   if [ "$wr" -gt $(( rd / 4 )) ]; then
     printf '  MISS: wrote %s against %s read - the prefix did not match, so this cost 2x.\n' "$wr" "$rd" >&2
     printf '  Not repeating that. Check whether tools, the system prompt or the date changed.\n' >&2
@@ -6392,7 +6415,7 @@ poke_due() {  # poke_due [dry]
             # Prints once, because after the reset there is nothing spent to say.
             u=$(ext_used "$short")
             if [ "$u" -gt 0 ]; then
-              write_ext "$short" "$(ext_allowed "$short")" 0
+              write_ext "$short" "$(ext_allowed_raw "$short")" 0
               printf '  budget released - %d spent mark(s) belonged to the prefix that just died\n' "$u"
             fi ;;
         esac
