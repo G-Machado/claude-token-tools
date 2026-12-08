@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using TokenChat.Core;
 using TokenChat.Core.Transcript;
 
@@ -41,8 +42,13 @@ public partial class SessionView : UserControl
         // one view serves every tab of the window: the composer's text is the tab's, kept as it was left
         DataContextChanged += (_, e) =>
         {
-            if (e.OldValue is SessionTab left) (left.Draft, left.DraftCaret) = (Input.Text, Input.CaretIndex);
+            if (e.OldValue is SessionTab left)
+            {
+                (left.Draft, left.DraftCaret) = (Input.Text, Input.CaretIndex);
+                left.RevealRequested -= OnReveal;
+            }
             var back = e.NewValue as SessionTab;
+            if (back is not null) back.RevealRequested += OnReveal;
             Input.Text = back?.Draft ?? "";
             Input.CaretIndex = Math.Min(back?.DraftCaret ?? 0, Input.Text.Length);
         };
@@ -64,6 +70,36 @@ public partial class SessionView : UserControl
         if (e.ExtentHeightChange == 0) _stick = _scroller.VerticalOffset >= _scroller.ScrollableHeight - 4;
         else if (_stick) _scroller.ScrollToEnd();
         ToBottom.Visibility = _stick ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    /// <summary>A search hit: the fold's row near the top of the view. The transcript virtualizes, so the fold is
+    /// brought into view first; its own rows are not virtualized and exist once it is open and laid out.</summary>
+    void OnReveal(SegmentItem segment, TranscriptItem target) => Dispatcher.BeginInvoke(DispatcherPriority.Loaded, () =>
+    {
+        if (_scroller is null || Tab is not { } tab) return;
+        _stick = false;
+        var index = tab.Items.IndexOf(segment);
+        if (index < 0) return;
+        if (Transcript.ItemContainerGenerator.ContainerFromItem(segment) is null && Descendant(Transcript, d => d is VirtualizingStackPanel) is VirtualizingStackPanel panel)
+            panel.BringIndexIntoViewPublic(index);
+        Transcript.UpdateLayout();
+        if (Transcript.ItemContainerGenerator.ContainerFromItem(segment) is not DependencyObject host
+            || Descendant(host, d => d is FrameworkElement { DataContext: var c } && ReferenceEquals(c, target)) is not FrameworkElement row)
+            return;
+        var y = row.TransformToAncestor(_scroller).Transform(new Point(0, 0)).Y;
+        _scroller.ScrollToVerticalOffset(Math.Max(0, _scroller.VerticalOffset + y - 40));
+        ToBottom.Visibility = Visibility.Visible;
+    });
+
+    static DependencyObject? Descendant(DependencyObject root, Func<DependencyObject, bool> match)
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(root); i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (match(child)) return child;
+            if (Descendant(child, match) is { } found) return found;
+        }
+        return null;
     }
 
     void OnToBottom(object sender, RoutedEventArgs e)

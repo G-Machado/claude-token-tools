@@ -10,6 +10,9 @@
         <DockPanel Margin="0,0,0,10">
             <TextBlock x:Name="Count" DockPanel.Dock="Right" VerticalAlignment="Center" FontSize="11.5"
                        Foreground="{StaticResource Faint}" Margin="12,0,0,0"/>
+            <CheckBox x:Name="InText" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0" Content="in text"
+                      Foreground="{StaticResource Dim}" Checked="OnInText" Unchecked="OnInText"
+                      ToolTip="search what was said: prompts and replies of every session (tool output and thinking are left out)"/>
             <TextBox x:Name="Filter" FontSize="13" Padding="6,4,6,4" Background="{StaticResource Card}"
                      Foreground="{StaticResource Text}" BorderBrush="{StaticResource Line}" CaretBrush="{StaticResource Blue}"
                      TextChanged="OnFilter" ToolTip="filter by title, project or session id"/>

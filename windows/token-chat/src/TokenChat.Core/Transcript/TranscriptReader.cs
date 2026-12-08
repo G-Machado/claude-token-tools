@@ -43,7 +43,7 @@ public static partial class TranscriptReader
             JsonObject? o;
             try { o = JsonNode.Parse(line) as JsonObject; }
             catch (JsonException) { continue; }
-            if (o is null || Json.Bool(o["isSidechain"]) || Json.Str(o["parent_tool_use_id"]) is not null) continue;
+            if (o is null || !MainChain(o)) continue;
             switch (Json.Str(o["type"]))
             {
                 case "assistant":
@@ -96,41 +96,56 @@ public static partial class TranscriptReader
     /// <summary>True when the record is a prompt the user sent (typed or a slash command), which opens a turn.</summary>
     static bool User(TranscriptProjector p, JsonObject o)
     {
+        var (kind, text) = ClassifyUser(o);
+        switch (kind)
+        {
+            case UserRecord.CompactSummary:
+                p.AddNote(NoteKind.Compact, "Compact summary", text);
+                return false;
+            case UserRecord.ToolResult:
+                p.Apply(new UserEvent(o["message"]?["content"], null));
+                return false;
+            case UserRecord.Meta:
+                // a skill's expansion is the CLI talking to the model; a peer's message is worth a line
+                if (o["origin"] is not null) p.AddNote(NoteKind.Info, OneLine(text!), text);
+                return false;
+            case UserRecord.Local:
+                p.Apply(new UserEvent(JsonValue.Create(text), null));
+                return false;
+            case UserRecord.Prompt:
+                p.EndReplayedTurn();
+                p.AddUser(text!);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    internal enum UserRecord { None, CompactSummary, ToolResult, Meta, Local, Prompt }
+
+    /// <summary>What a main-chain user record is, and its text as a row shows it (a slash command as typed). The one
+    /// place that decides what opens a turn: <see cref="Analytics.TranscriptSearch"/> numbers turns by it too.</summary>
+    internal static (UserRecord Kind, string? Text) ClassifyUser(JsonObject o)
+    {
         var content = o["message"]?["content"];
-        if (Json.Bool(o["isCompactSummary"]))
-        {
-            p.AddNote(NoteKind.Compact, "Compact summary", Text(content));
-            return false;
-        }
+        if (Json.Bool(o["isCompactSummary"])) return (UserRecord.CompactSummary, Text(content));
         if (content is JsonArray arr && arr.OfType<JsonObject>().Any(b => Json.Str(b["type"]) == "tool_result"))
-        {
-            p.Apply(new UserEvent(content, null));
-            return false;
-        }
+            return (UserRecord.ToolResult, null);
         var text = Text(content);
-        if (text is null) return false;
-        if (Json.Bool(o["isMeta"]))
-        {
-            // a skill's expansion is the CLI talking to the model; a peer's message is worth a line
-            if (o["origin"] is not null) p.AddNote(NoteKind.Info, OneLine(text), text);
-            return false;
-        }
+        if (text is null) return (UserRecord.None, null);
+        if (Json.Bool(o["isMeta"])) return (UserRecord.Meta, text);
         if (Command().Match(text) is { Success: true } c)
         {
-            p.EndReplayedTurn();
             var args = CommandArgs().Match(text) is { Success: true } a ? a.Groups[1].Value.Trim() : "";
-            p.AddUser(args.Length > 0 ? $"{c.Groups[1].Value} {args}" : c.Groups[1].Value);
-            return true;
+            return (UserRecord.Prompt, args.Length > 0 ? $"{c.Groups[1].Value} {args}" : c.Groups[1].Value);
         }
         if (text.StartsWith("<local-command-", StringComparison.Ordinal) || text.StartsWith("[Request interrupted", StringComparison.Ordinal))
-        {
-            p.Apply(new UserEvent(JsonValue.Create(text), null));
-            return false;
-        }
-        p.EndReplayedTurn();
-        p.AddUser(text);
-        return true;
+            return (UserRecord.Local, text);
+        return (UserRecord.Prompt, text);
     }
+
+    /// <summary>Whether a record is on the main chain, the only one a tab draws.</summary>
+    internal static bool MainChain(JsonObject o) => !Json.Bool(o["isSidechain"]) && Json.Str(o["parent_tool_use_id"]) is null;
 
     static string? Text(JsonNode? content) => content switch
     {

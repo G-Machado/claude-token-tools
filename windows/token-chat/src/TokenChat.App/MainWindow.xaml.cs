@@ -184,13 +184,48 @@ public partial class MainWindow : Window
 
     /// <summary>A History row: the tab already holding that session if there is one, else a read-only tab of its
     /// transcript that never starts claude.</summary>
-    void OpenPast(TokenChat.Core.Analytics.PastSession s)
+    async void OpenPast(TokenChat.Core.Analytics.PastSession s, TokenChat.Core.Analytics.SearchHit? hit)
     {
-        if (_tabs.FirstOrDefault(t => t.SessionId == s.SessionId) is { } open) { Select(open); return; }
-        var tab = new SessionTab(new LaunchOptions { WorkingDirectory = s.Cwd ?? Path.GetDirectoryName(s.Path)!, ResumeSessionId = s.SessionId },
-            viewOnly: true);
-        AddHistory(tab, s.SessionId, tab.Options.WorkingDirectory, "transcript");
-        Show(tab);
+        Task filled;
+        SessionTab tab;
+        if (_tabs.FirstOrDefault(t => t.SessionId == s.SessionId) is { } open)
+        {
+            Select(open);
+            filled = Task.CompletedTask;
+            if (hit is null) return;
+            tab = open;
+        }
+        else
+        {
+            tab = new SessionTab(new LaunchOptions { WorkingDirectory = s.Cwd ?? Path.GetDirectoryName(s.Path)!, ResumeSessionId = s.SessionId },
+                viewOnly: true);
+            filled = AddHistory(tab, s.SessionId, tab.Options.WorkingDirectory, "transcript");
+            Show(tab);
+            if (hit is null) return;
+        }
+        // an open tab's fold may still be reading
+        var segment = tab.Items.OfType<SegmentItem>().FirstOrDefault(x => x.SessionId == s.SessionId);
+        await filled;
+        while (segment is { State: "reading" }) await Task.Delay(100);
+        if (segment is not null && SearchTarget(segment, hit) is { } row) tab.Reveal(segment, row);
+    }
+
+    /// <summary>A hit's row in its fold: the turn's prompt, or that turn's reply text that holds the match.</summary>
+    static TranscriptItem? SearchTarget(SegmentItem segment, TokenChat.Core.Analytics.SearchHit hit)
+    {
+        var items = segment.Items;
+        var start = 0;
+        if (hit.Turn >= 0)
+        {
+            var prompt = items.OfType<UserItem>().ElementAtOrDefault(hit.Turn);
+            if (prompt is null) return null;
+            if (!hit.Assistant) return prompt;
+            start = items.IndexOf(prompt) + 1;
+        }
+        var needle = hit.Query;
+        for (var i = start; i < items.Count && items[i] is not UserItem; i++)
+            if (items[i] is AssistantTextItem a && a.Text.Contains(needle, StringComparison.OrdinalIgnoreCase)) return a;
+        return items.Count > 0 ? items[Math.Max(0, start - 1)] : null;
     }
 
     /// <summary>A read-only tab's Resume: the session opens live in its place.</summary>
@@ -329,27 +364,30 @@ public partial class MainWindow : Window
             ResumeSessionId = resume,
             PermissionMode = mode ?? "auto",
         }, prompt);
-        if (resume is not null) AddHistory(tab, resume, directory, "earlier");
+        if (resume is not null) _ = AddHistory(tab, resume, directory, "earlier");
         return tab;
     }
 
     /// <summary>A resumed or read-only session gets its own turns back, read from its transcript, under the folds of
     /// the sessions it took over by /handoff. A read-only tab's own fold starts open: it is the whole tab.</summary>
-    static void AddHistory(SessionTab tab, string sid, string directory, string kind)
+    static Task AddHistory(SessionTab tab, string sid, string directory, string kind)
     {
         var olds = HandoffChain.Olds(HandoffChain.DefaultPath, sid);
+        var own = Task.CompletedTask;
         for (var i = 0; i <= olds.Count; i++)
         {
             var segment = i < olds.Count ? new SegmentItem(olds[i], [], "handed off")
                 : new SegmentItem(sid, [], kind) { IsExpanded = tab.IsViewOnly };
             tab.Items.Insert(i, segment);
-            FillHistory(segment, directory);
+            var fill = FillHistory(segment, directory);
+            if (i == olds.Count) own = fill;
         }
+        return own;
     }
 
     /// <summary>A fold's turns from its session's transcript, read off the UI thread. Only the bytes there now: a
     /// resumed session appends its new turns to the same file, and this tab draws those live.</summary>
-    static async void FillHistory(SegmentItem segment, string cwd)
+    static async Task FillHistory(SegmentItem segment, string cwd)
     {
         segment.State = "reading";
         var path = TokenChat.Core.Analytics.TranscriptIndex.Find(RecentProjects.DefaultRoot, segment.SessionId);

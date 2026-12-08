@@ -165,6 +165,14 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     public static event Action<SessionTab>? ResumeAsNew;
     public void Resume() => ResumeAsNew?.Invoke(this);
 
+    /// <summary>A search hit to show: the fold it sits in opens and the view scrolls to the row (SessionView).</summary>
+    public event Action<SegmentItem, TranscriptItem>? RevealRequested;
+    public void Reveal(SegmentItem segment, TranscriptItem item)
+    {
+        segment.IsExpanded = true;
+        RevealRequested?.Invoke(segment, item);
+    }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     public LaunchOptions Options { get; }
