@@ -6414,7 +6414,9 @@ poke_due() {  # poke_due [dry]
             # left alone - that is the person's setting, not a running total.
             # Prints once, because after the reset there is nothing spent to say.
             u=$(ext_used "$short")
-            if [ "$u" -gt 0 ]; then
+            if [ "$u" -gt 0 ] && [ -n "$dry" ]; then
+              printf '  dry run: would release the budget - %d spent mark(s) belonged to the prefix that just died\n' "$u"
+            elif [ "$u" -gt 0 ]; then
               write_ext "$short" "$(ext_allowed_raw "$short")" 0
               printf '  budget released - %d spent mark(s) belonged to the prefix that just died\n' "$u"
             fi ;;
