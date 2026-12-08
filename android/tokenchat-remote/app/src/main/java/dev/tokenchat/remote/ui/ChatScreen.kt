@@ -196,7 +196,7 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
                     )
                 }
             }
-            Composer(
+            if (tab?.readOnly != true) Composer(
                 text = draft, onText = { draft = it },
                 working = tab?.working == true, live = conn is ConnState.Live, queued = queued.size,
                 files = files, loading = loading, snippets = settings.snippets,

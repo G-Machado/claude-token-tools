@@ -112,10 +112,12 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     }
 
     /// <summary>firstPrompt goes out as the first message once claude is up: the Parked tab's /unpark. replay stands in
-    /// for claude (--preview).</summary>
-    public SessionTab(LaunchOptions options, string? firstPrompt = null, IClaudeTransport? replay = null)
+    /// for claude (--preview). viewOnly: a past session opened from History, its transcript and nothing else; claude
+    /// never starts (<see cref="ResumeAsNew"/> is how to talk to it again).</summary>
+    public SessionTab(LaunchOptions options, string? firstPrompt = null, IClaudeTransport? replay = null, bool viewOnly = false)
     {
         Options = options;
+        IsViewOnly = viewOnly;
         _firstPrompt = firstPrompt;
         if (firstPrompt is not null && UnparkPrompt.Match(firstPrompt) is { Success: true } m)
         {
@@ -146,10 +148,22 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
             _todosLead = true;
             Plan = plan;
         };
-        // The stream starts at the next turn; claude has the history, this tab does not.
-        if (options.ResumeSessionId is { } sid)
-            Transcript.AddNote(NoteKind.Info, $"Resumed {sid[..Math.Min(8, sid.Length)]}", "earlier turns are in the session but not shown here");
+        // The stream starts at the next turn; the earlier turns are read from the transcript into a fold above
+        if (options.ResumeSessionId is { } sid && !viewOnly)
+            Transcript.AddNote(NoteKind.Info, $"Resumed {sid[..Math.Min(8, sid.Length)]}", "its earlier turns are in the fold above");
+        if (viewOnly)
+        {
+            State = "idle";
+            Status = "read only · past session";
+        }
     }
+
+    /// <summary>A past session from History: no claude behind it, no composer, not restored after a restart.</summary>
+    public bool IsViewOnly { get; }
+
+    /// <summary>The read-only tab's Resume button: MainWindow opens the session live in a tab of its own.</summary>
+    public static event Action<SessionTab>? ResumeAsNew;
+    public void Resume() => ResumeAsNew?.Invoke(this);
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -222,6 +236,7 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
 
     public async Task StartAsync()
     {
+        if (IsViewOnly) return;
         try
         {
             var session = await (_replay is { } replay ? ClaudeSession.StartAsync(replay) : ClaudeSession.StartAsync(Options));

@@ -190,7 +190,7 @@ sealed class Updater : INotifyPropertyChanged
 
     List<SessionTab> Busy() => Reopenable().Where(t => t.Busy).ToList();
 
-    List<SessionTab> Reopenable() => _tabs.Where(t => !t.HandedOff && !t.IsReplay).ToList();
+    List<SessionTab> Reopenable() => _tabs.Where(t => !t.HandedOff && !t.IsReplay && !t.IsViewOnly).ToList();
 
     static string Describe(SessionTab t) =>
         t.DisplayTitle + (t.Waiting ? " (waits on your answer)" : t.Queued.Count > 0 ? " (messages queued)" : " (working)");

@@ -944,6 +944,14 @@
                     <Button DockPanel.Dock="Right" Content="Unlock" Style="{StaticResource Quiet}" VerticalAlignment="Center" Click="OnUnlock"
                             ToolTip="Type into this delegate yourself. Its questions still go to the master."/>
                 </DockPanel>
+                <!-- History: a past session read from its transcript; nothing behind it to send to -->
+                <DockPanel Grid.Row="2" Grid.ColumnSpan="5" Background="{StaticResource Inset}" LastChildFill="False"
+                           Visibility="{Binding IsViewOnly, Mode=OneTime, Converter={StaticResource Shown}}">
+                    <TextBlock DockPanel.Dock="Left" VerticalAlignment="Center" FontSize="12.5" Foreground="{StaticResource Dim}"
+                               Margin="0,0,10,0" Text="read only · a past session, from its transcript"/>
+                    <Button DockPanel.Dock="Right" Content="Resume" Style="{StaticResource Quiet}" VerticalAlignment="Center" Click="OnResume"
+                            ToolTip="Open this session live in a new tab (claude --resume): its window comes back at full price"/>
+                </DockPanel>
             </Grid>
         </Border>
 

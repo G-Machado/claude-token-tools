@@ -67,6 +67,9 @@ public partial class MainWindow : Window
         Side.NewSession += ShowStart;
         Side.ShowAnalytics += ShowAnalytics;
         Side.ShowOrg += ShowOrg;
+        Side.ShowHistory += ShowHistory;
+        History.Open += OpenPast;
+        SessionTab.ResumeAsNew += ResumePast;
         Org.Bind(_sidebar);
         Org.SelectTab += Select;
         Org.Unpark += Unpark;
@@ -114,9 +117,11 @@ public partial class MainWindow : Window
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
         Org.Visibility = Visibility.Collapsed;
+        History.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Visible;
         Side.AnalyticsRow.IsChecked = false;
         Side.OrgRow.IsChecked = false;
+        Side.HistoryRow.IsChecked = false;
         _syncTo = tab;
         SyncSidebar();
     }
@@ -126,6 +131,8 @@ public partial class MainWindow : Window
     {
         Side.AnalyticsRow.IsChecked = true;
         Side.OrgRow.IsChecked = false;
+        Side.HistoryRow.IsChecked = false;
+        History.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Visible;
         Editor.Visibility = Visibility.Collapsed;
         Org.Visibility = Visibility.Collapsed;
@@ -144,6 +151,8 @@ public partial class MainWindow : Window
         Editor.Visibility = Visibility.Visible;
         Chat.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Collapsed;
+        History.Visibility = Visibility.Collapsed;
+        Side.HistoryRow.IsChecked = false;
         Org.Visibility = Visibility.Collapsed;
         Start.Visibility = Visibility.Collapsed;
         Side.AnalyticsRow.IsChecked = false;
@@ -154,11 +163,53 @@ public partial class MainWindow : Window
         _syncing = false;
     }
 
+    /// <summary>The history row: like analytics, no session row stays selected; the list is re-read each time.</summary>
+    void ShowHistory()
+    {
+        Side.HistoryRow.IsChecked = true;
+        Side.AnalyticsRow.IsChecked = false;
+        Side.OrgRow.IsChecked = false;
+        History.Visibility = Visibility.Visible;
+        Org.Visibility = Visibility.Collapsed;
+        Analytics.Visibility = Visibility.Collapsed;
+        Editor.Visibility = Visibility.Collapsed;
+        Chat.Visibility = Visibility.Collapsed;
+        Start.Visibility = Visibility.Collapsed;
+        _syncTo = null;
+        _syncing = true;
+        Side.List.SelectedItem = null;
+        _syncing = false;
+        History.Refresh();
+    }
+
+    /// <summary>A History row: the tab already holding that session if there is one, else a read-only tab of its
+    /// transcript that never starts claude.</summary>
+    void OpenPast(TokenChat.Core.Analytics.PastSession s)
+    {
+        if (_tabs.FirstOrDefault(t => t.SessionId == s.SessionId) is { } open) { Select(open); return; }
+        var tab = new SessionTab(new LaunchOptions { WorkingDirectory = s.Cwd ?? Path.GetDirectoryName(s.Path)!, ResumeSessionId = s.SessionId },
+            viewOnly: true);
+        AddHistory(tab, s.SessionId, tab.Options.WorkingDirectory, "transcript");
+        Show(tab);
+    }
+
+    /// <summary>A read-only tab's Resume: the session opens live in its place.</summary>
+    void ResumePast(SessionTab past)
+    {
+        if (past.SessionId is not { } sid) return;
+        var dir = past.Options.WorkingDirectory;
+        if (!Directory.Exists(dir)) { Side.Say($"{Path.GetFileName(dir)}: the folder is gone, cannot resume"); return; }
+        CloseSession(past);
+        Open(dir, sid, false, null, null, null);
+    }
+
     /// <summary>The organogram row: like analytics, no session row stays selected.</summary>
     void ShowOrg()
     {
         Side.OrgRow.IsChecked = true;
         Side.AnalyticsRow.IsChecked = false;
+        Side.HistoryRow.IsChecked = false;
+        History.Visibility = Visibility.Collapsed;
         Org.Visibility = Visibility.Visible;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
@@ -278,15 +329,48 @@ public partial class MainWindow : Window
             ResumeSessionId = resume,
             PermissionMode = mode ?? "auto",
         }, prompt);
-        // a resumed session that took others over by /handoff gets their folds back, empty like its own history
-        if (resume is not null)
-        {
-            var olds = HandoffChain.Olds(HandoffChain.DefaultPath, resume);
-            for (var i = 0; i < olds.Count; i++)
-                tab.Items.Insert(i, new SegmentItem(olds[i],
-                    [new NoteItem(NoteKind.Info, "Resumed after a restart", "its turns are in the session but not shown here")]) { State = "ended" });
-        }
+        if (resume is not null) AddHistory(tab, resume, directory, "earlier");
         return tab;
+    }
+
+    /// <summary>A resumed or read-only session gets its own turns back, read from its transcript, under the folds of
+    /// the sessions it took over by /handoff. A read-only tab's own fold starts open: it is the whole tab.</summary>
+    static void AddHistory(SessionTab tab, string sid, string directory, string kind)
+    {
+        var olds = HandoffChain.Olds(HandoffChain.DefaultPath, sid);
+        for (var i = 0; i <= olds.Count; i++)
+        {
+            var segment = i < olds.Count ? new SegmentItem(olds[i], [], "handed off")
+                : new SegmentItem(sid, [], kind) { IsExpanded = tab.IsViewOnly };
+            tab.Items.Insert(i, segment);
+            FillHistory(segment, directory);
+        }
+    }
+
+    /// <summary>A fold's turns from its session's transcript, read off the UI thread. Only the bytes there now: a
+    /// resumed session appends its new turns to the same file, and this tab draws those live.</summary>
+    static async void FillHistory(SegmentItem segment, string cwd)
+    {
+        segment.State = "reading";
+        var path = TokenChat.Core.Analytics.TranscriptIndex.Find(RecentProjects.DefaultRoot, segment.SessionId);
+        var items = path is null ? null : await Task.Run(() =>
+        {
+            try
+            {
+                var upTo = new FileInfo(path).Length;
+                return TranscriptReader.Read(TranscriptReader.Lines(path, upTo), cwd).Items.ToList();
+            }
+            catch (IOException) { return null; }
+        });
+        if (items is null)
+        {
+            segment.Items.Add(new NoteItem(NoteKind.Info, "No transcript to show", path ?? "no transcript for this session"));
+            segment.State = "ended";
+            return;
+        }
+        foreach (var item in items) segment.Items.Add(item);
+        var prompts = items.OfType<UserItem>().Count();
+        segment.State = $"{prompts} prompt{(prompts == 1 ? "" : "s")}";
     }
 
     /// <summary>A /handoff's new session takes the old one's tab: the old transcript folds above it, earlier hand-offs
@@ -308,7 +392,7 @@ public partial class MainWindow : Window
         _ = tab.StartAsync();
         Retire(prev, segment);
         // recorded once the new session has an id, which init brings before its first turn ends
-        var olds = tab.Items.OfType<SegmentItem>().Select(s => s.SessionId).Where(s => s != "unknown").ToList();
+        var olds = tab.Items.OfType<SegmentItem>().Select(s => s.SessionId).Where(s => s != "unknown").Distinct().ToList();
         void Record()
         {
             tab.TurnEnded -= Record;
@@ -344,7 +428,7 @@ public partial class MainWindow : Window
     RestoreManifest Snapshot(string reason)
     {
         SessionView.SaveAllDrafts();
-        var tabs = _tabs.Where(t => !t.HandedOff && !t.IsReplay).ToList();
+        var tabs = _tabs.Where(t => !t.HandedOff && !t.IsReplay && !t.IsViewOnly).ToList();
         return new RestoreManifest(DateTimeOffset.Now,
             tabs.Select(t => new RestoreTab(t.Options.WorkingDirectory, t.SessionId, t.Options.Profile == Profile.Lite,
                 t.CurrentModel, t.CurrentEffort, t.CurrentMode, string.IsNullOrWhiteSpace(t.Draft) ? null : t.Draft,

@@ -314,6 +314,8 @@ public partial class SessionView : UserControl
         if (Owner<QuestionItem>(sender) is { } q) _ = Tab?.AnswerAsync(q);
     }
 
+    void OnResume(object sender, RoutedEventArgs e) => Tab?.Resume();
+
     void OnUnlock(object sender, RoutedEventArgs e)
     {
         Tab?.Unlock();

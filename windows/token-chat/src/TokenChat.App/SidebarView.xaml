@@ -162,6 +162,10 @@
             <ToggleButton x:Name="OrgRow" Foreground="{StaticResource Text}" Click="OnOrg"
                           ToolTip="projects, masters, delegates and the manager: live state, cost, parked, inbox" Content="organogram"
                           Template="{StaticResource PinnedRow}"/>
+            <!-- past sessions: every transcript on disk, opened read-only -->
+            <ToggleButton x:Name="HistoryRow" Foreground="{StaticResource Text}" Click="OnHistory"
+                          ToolTip="past sessions, newest first: open one read-only from its transcript" Content="history"
+                          Template="{StaticResource PinnedRow}"/>
         </StackPanel>
 
         <ListBox x:Name="List" Grid.Row="3" Background="Transparent" BorderThickness="0" Padding="0,4,0,8"

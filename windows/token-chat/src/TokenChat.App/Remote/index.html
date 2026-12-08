@@ -500,6 +500,8 @@ function drawHeader() {
   $('#count').textContent = tabs.length || '';
   const t = tabs.find(t => t.id === tab);
   $('#toptitle').textContent = t ? t.title : '';
+  // a past session opened from History: read only, nothing to send to
+  $('#bar').style.display = t && t.readOnly ? 'none' : '';
   // the window's footer line: the status string alone, its state word coloured as the sidebar dot
   const st = $('#status');
   st.replaceChildren(...(t ? [el('span', { class: 'sw ' + (t.waiting ? 'waiting' : t.state) }, '● '), t.status || t.state]

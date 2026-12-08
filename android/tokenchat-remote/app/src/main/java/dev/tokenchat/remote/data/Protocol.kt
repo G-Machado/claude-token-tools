@@ -137,6 +137,8 @@ data class TabInfo(
     val step: String? = null,
     /** Session id (read marks key on it), last state change (ISO UTC), the latest reply's first line, title set by hand. */
     val sid: String? = null, val last: String? = null, val snippet: String? = null, val pinned: Boolean = false,
+    /** A past session opened from History: no claude behind it, so no composer. */
+    val readOnly: Boolean = false,
 ) {
     val working get() = state == "working"
 }
@@ -245,6 +247,7 @@ sealed interface Msg {
                         it.int("id") ?: 0, it.str("title") ?: "", it.str("project"), it.str("color"),
                         it.str("state") ?: "idle", it.str("status"), it.bool("waiting"), it.bool("ready"),
                         it.str("step"), it.str("sid"), it.str("last"), it.str("snippet"), it.bool("pinned"),
+                        it.bool("readOnly"),
                     )
                 },
                 o.objs("usage").map(Account::parse),

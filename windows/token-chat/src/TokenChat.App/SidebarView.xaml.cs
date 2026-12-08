@@ -76,6 +76,10 @@ public partial class SidebarView : UserControl
     /// <summary>The pinned organogram row: MainWindow swaps the chat for the organogram view.</summary>
     public event Action? ShowOrg;
     void OnOrg(object sender, RoutedEventArgs e) => ShowOrg?.Invoke();
+
+    /// <summary>The pinned history row: MainWindow swaps the chat for the past-sessions list.</summary>
+    public event Action? ShowHistory;
+    void OnHistory(object sender, RoutedEventArgs e) => ShowHistory?.Invoke();
     void OnCloseRow(object sender, RoutedEventArgs e) { if (ItemOf(sender)?.Tab is { } tab) CloseSession?.Invoke(tab); }
 
     /// <summary>A Unity session's glyph: MainWindow swaps the chat for that project's Editor view.</summary>

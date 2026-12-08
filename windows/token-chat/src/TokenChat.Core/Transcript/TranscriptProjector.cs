@@ -344,7 +344,15 @@ public sealed class TranscriptProjector
             AddNote(NoteKind.Info, OneLine(text, 120), text);
     }
 
-    void EndTurn(ResultEvent r)
+    /// <summary>A transcript replay's turn boundary (<see cref="TranscriptReader"/>): the streamed rows settle as at a
+    /// result, with no turn row, since a transcript records no result.</summary>
+    public void EndReplayedTurn()
+    {
+        Settle();
+        _interrupted = _commandShown = false;
+    }
+
+    void Settle()
     {
         PlaceUnplaced();
         _unpriced.Clear();
@@ -359,6 +367,11 @@ public sealed class TranscriptProjector
         foreach (var t in _tools.Values)
             if (t.Result is null) t.IsInterrupted = true;
         CancelPrompts(null);
+    }
+
+    void EndTurn(ResultEvent r)
+    {
+        Settle();
         var stopped = _interrupted || r.TerminalReason?.StartsWith("aborted", StringComparison.Ordinal) == true;
         _interrupted = false;
         // A local command (/effort, /context) over stream-json answers in the result alone: a <synthetic> assistant

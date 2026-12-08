@@ -109,7 +109,7 @@ sealed class ManagerHost
             _boardAt = DateTime.UtcNow;
         }
         if (_tabsFile is not { } f) { tab.Workers = []; tab.WorkersAge = ""; return; }
-        var open = _tabs.Where(t => t != tab && !t.HandedOff && !t.IsReplay)
+        var open = _tabs.Where(t => t != tab && !t.HandedOff && !t.IsReplay && !t.IsViewOnly)
             .Select(t => (Live: new LiveTab(t.SessionId, t.Topic, t.Busy, t.Row?.Ctx ?? ""), Tab: t)).ToList();
         var rows = ManagerTabs.Merge(f, open.Select(o => o.Live), _board)
             .Select(v => WorkerItem.From(v, open.FirstOrDefault(o => ReferenceEquals(o.Live, v.Live)).Tab)).ToList();
