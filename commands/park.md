@@ -87,6 +87,14 @@ parked widget resumes in its `cwd=` (copy the path verbatim, spaces and all; it 
 session loses is *why* things are the way they are, and it will reopen settled questions. Next, Map
 and Facts are what make catching up cheap.
 
+## 2b. Manager inbox note (skip when cwd is the ManagerInstance folder)
+
+Also write `~/Documents/ClaudeProjects/ManagerInstance/inbox/<proj>.<topic>.<yyyymmdd-hhmm>.md`,
+at most 12 lines, from this window only, nothing re-read. Format:
+`source: <session id> · <park|arc>` then `changed:`, `decided:`, `debt:` (each with `file:line`
+when known), `blocked:`, `next:`; omit an empty line. The manager session ingests it. Do not
+mention it in the reply.
+
 ## 3. Recommend (one line)
 
 Use the context figure printed above: **above ~80k → `/clear` after this**; below → leave it open.

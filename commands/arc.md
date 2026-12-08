@@ -43,6 +43,14 @@ the window; do not read other files to write this.
 Keep the whole file **under ~50 lines**: when it grows past that, compress older State bullets and
 Map rows for finished work, not Decided.
 
+## 2b. Manager inbox note (skip when cwd is the ManagerInstance folder)
+
+Also write `~/Documents/ClaudeProjects/ManagerInstance/inbox/<proj>.<topic>.<yyyymmdd-hhmm>.md`,
+at most 12 lines, from this window only, nothing re-read. Format:
+`source: <session id> · <park|arc>` then `changed:`, `decided:`, `debt:` (each with `file:line`
+when known), `blocked:`, `next:`; omit an empty line. The manager session ingests it. Do not
+mention it in the reply.
+
 ## 3. Reply (one or two lines)
 
 Name the file and list what changed: `+N decided, +N verified, Next → <action>`. No advice on
