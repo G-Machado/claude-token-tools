@@ -21,7 +21,7 @@
                         ToolTip="refresh now" Click="OnRefresh"/>
                 <TextBlock x:Name="Title" FontSize="13" FontWeight="SemiBold" Foreground="{StaticResource Text}" VerticalAlignment="Center"/>
                 <TextBlock x:Name="Status" FontSize="11" Foreground="{StaticResource Faint}" Margin="12,0,8,0" VerticalAlignment="Center"
-                           TextTrimming="CharacterEllipsis"/>
+                           TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
             </DockPanel>
         </Border>
 
@@ -70,11 +70,14 @@
                 <RowDefinition Height="Auto"/>
                 <RowDefinition/>
             </Grid.RowDefinitions>
-            <Border Margin="14,12,14,8" CornerRadius="6" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
-                    MaxHeight="420" ClipToBounds="True">
+            <!-- the image, or in its place why there is none (reading, no Editor, a script error); hidden while the scene
+                 picker shows, an untitled scene renders as empty sky -->
+            <Border x:Name="ShotFrame" Margin="14,12,14,8" CornerRadius="6" Background="{StaticResource Card}" BorderBrush="{StaticResource Line}" BorderThickness="1"
+                    MaxHeight="420" MinHeight="160" ClipToBounds="True">
                 <Grid>
                     <Image x:Name="Shot" Stretch="Uniform" RenderOptions.BitmapScalingMode="HighQuality"/>
-                    <TextBlock x:Name="ShotEmpty" Text="no image yet" Foreground="{StaticResource Faint}" FontSize="12" Margin="0,60"
+                    <TextBlock x:Name="ShotEmpty" Text="reading the Editor…" Foreground="{StaticResource Faint}" FontSize="13" Margin="24,40"
+                               TextWrapping="Wrap" TextAlignment="Center" MaxWidth="560"
                                HorizontalAlignment="Center" VerticalAlignment="Center"/>
                 </Grid>
             </Border>
@@ -82,8 +85,8 @@
                 <StackPanel>
                     <!-- untitled or empty scene: the project's scenes, build scenes first; a click opens one, nothing is saved -->
                     <StackPanel x:Name="ScenePick" Visibility="Collapsed" Margin="0,4,0,10">
-                        <TextBlock Text="No scene with objects is open. Open one in the Editor (nothing is saved):" FontSize="12"
-                                   Foreground="{StaticResource Dim}" Margin="0,0,0,6"/>
+                        <TextBlock Text="No scene with objects is open. Pick one to open in the Editor (nothing is saved):" FontSize="13"
+                                   Foreground="{StaticResource Text}" Margin="0,4,0,8"/>
                         <ItemsControl x:Name="SceneList">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>

@@ -38,6 +38,9 @@ public sealed class UnityEditorLink
 
     /// <summary>One line on the link: the Editor serving it, or why nothing shows.</summary>
     public string Status { get; private set; } = "";
+    /// <summary>The status line is a failure (no Editor, a script error), not the Editor's state: the view shows it in
+    /// place of the image.</summary>
+    public bool Failed { get; private set; }
     public bool Busy { get; private set; }
     /// <summary>The last snapshot: <c>{scene, unity, from, sel, nodes, count, truncated}</c>.</summary>
     public JsonObject? Scene { get; private set; }
@@ -99,8 +102,15 @@ public sealed class UnityEditorLink
             SetBusy(true);
             var shot = await EvalAsync(UnityEval.SnapshotScript(PngPath));
             if (shot is null) return;
-            if (!shot.Value.Ok) { SetStatus(shot.Value.Error!); return; }
-            if (Parse(shot.Value.Value) is not { } scene) { SetStatus("unreadable snapshot"); return; }
+            if (!shot.Value.Ok)
+            {
+                // the Editor's main thread gives each call 5s; a fresh script or an import can overrun it once, and the
+                // next tick usually lands: keep what is shown rather than blanking it
+                if (Overrun(shot.Value.Error)) SetStatus("the Editor is busy (importing, compiling or a first run), retrying…");
+                else SetStatus(shot.Value.Error!, failed: true);
+                return;
+            }
+            if (Parse(shot.Value.Value) is not { } scene) { SetStatus("unreadable snapshot", failed: true); return; }
             var nodes = (string?)scene["scene"] + scene["nodes"]?.ToJsonString() + scene["scenes"]?.ToJsonString();
             if ((string?)scene["scene"] != (string?)Scene?["scene"] && Picked != 0)
             {
@@ -142,7 +152,7 @@ public sealed class UnityEditorLink
         {
             SetBusy(true);
             var r = await EvalAsync(UnityEval.OpenSceneScript(path));
-            if (r is { } o && (o.Value != "ok")) { SetStatus(o.Error ?? o.Value ?? "the scene did not open"); return; }
+            if (r is { } o && (o.Value != "ok")) { SetStatus(o.Error ?? o.Value ?? "the scene did not open", failed: true); return; }
         }
         finally { SetBusy(false); _gate.Release(); }
         await RefreshAsync();
@@ -178,7 +188,7 @@ public sealed class UnityEditorLink
         if (!r.Ok && exit != 0 && !Alive(_pid.Value))
         {
             _pid = null;
-            SetStatus("the Editor closed");
+            SetStatus("the Editor closed", failed: true);
             return null;
         }
         return r;
@@ -189,7 +199,7 @@ public sealed class UnityEditorLink
         var (_, stdout) = await RunAsync(["status", "--format", "json", "--project-path", Root, "--no-banner", "--non-interactive"], 30);
         if (UnityEval.PickInstance(stdout, Root) is not { } hit)
         {
-            SetStatus("no Unity Editor is open on " + Name + " — open one (headless or windowed) and this fills in");
+            SetStatus("no Unity Editor is open on " + Name + " — open one (headless or windowed) and this fills in", failed: true);
             return false;
         }
         _pid = hit.Pid;
@@ -228,10 +238,14 @@ public sealed class UnityEditorLink
         catch (System.Text.Json.JsonException) { return null; }
     }
 
-    void SetStatus(string s)
+    static bool Overrun(string? error) => error is not null
+        && (error.Contains("Main thread operation timed out", StringComparison.OrdinalIgnoreCase) || error.Contains("STATUS_NOT_READY"));
+
+    void SetStatus(string s, bool failed = false)
     {
-        if (s == Status) { Changed?.Invoke(); return; }
+        if (s == Status && failed == Failed) { Changed?.Invoke(); return; }
         Status = s;
+        Failed = failed;
         StatusVersion++;
         Changed?.Invoke();
     }

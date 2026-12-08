@@ -35,6 +35,10 @@ public partial class EditorView : UserControl
         if (_link is { } old) { old.Changed -= OnChanged; old.Unwatch(this); }
         _link = link;
         _image = _scene = _inspect = -1;
+        Shot.Source = null;   // another project: never leave the last one's picture up
+        Tree.ItemsSource = null;
+        Comps.ItemsSource = null;
+        InspectTitle.Text = InspectSub.Text = "";
         link.Changed += OnChanged;
         if (IsVisible) link.Watch(this);
         Update();
@@ -56,6 +60,19 @@ public partial class EditorView : UserControl
 
     Brush B(string key) => (Brush)FindResource(key);
 
+    /// <summary>The image, or in its place why there is none: a failure in full (the header line trims it), or that the
+    /// first read is still running. An untitled or empty scene drops the frame: the scene picker is the content then.</summary>
+    void ShowFrame(UnityEditorLink link)
+    {
+        Status.Foreground = B(link.Failed ? "Red" : "Faint");
+        var picture = !link.Failed && Shot.Source is not null;
+        Shot.Visibility = picture ? Visibility.Visible : Visibility.Collapsed;
+        ShotEmpty.Visibility = picture ? Visibility.Collapsed : Visibility.Visible;
+        ShotEmpty.Text = link.Failed ? link.Status : link.Status.Length > 0 && link.Scene is null ? link.Status : "reading the Editor…";
+        ShotEmpty.Foreground = B(link.Failed ? "Red" : "Faint");
+        ShotFrame.Visibility = link.NeedsScene && !link.Failed ? Visibility.Collapsed : Visibility.Visible;
+    }
+
     void Update()
     {
         if (_link is not { } link) return;
@@ -73,10 +90,10 @@ public partial class EditorView : UserControl
                 bmp.EndInit();
                 bmp.Freeze();
                 Shot.Source = bmp;
-                ShotEmpty.Visibility = Visibility.Collapsed;
             }
             catch (Exception ex) when (ex is IOException or NotSupportedException) { _image = -1; }
         }
+        ShowFrame(link);
         if (link.SceneVersion != _scene && link.Scene is { } scene)
         {
             _scene = link.SceneVersion;

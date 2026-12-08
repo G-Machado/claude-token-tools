@@ -77,7 +77,12 @@ public static class UnityEval
     static string? ErrorOf(JsonObject o)
     {
         if (o["errors"] is JsonArray { Count: > 0 } errs) return (string?)errs[0]?["message"] ?? errs[0]?.ToJsonString();
-        if (o["diagnostics"] is JsonArray { Count: > 0 } diags) return string.Join("; ", diags.Select(x => x is JsonValue ? (string?)x : (string?)x?["message"] ?? x?.ToJsonString()));
+        // compile diagnostics: only errors count (a warning such as "Unreachable code detected" rides along on success);
+        // a diagnostic with no severity is taken as an error
+        if (o["diagnostics"] is JsonArray { Count: > 0 } diags
+            && diags.Where(x => x is JsonValue || (string?)x?["severity"] is null or "error").ToList() is { Count: > 0 } errors)
+            return "the script did not compile: " + string.Join("; ", errors.Select(x => x is JsonValue ? (string?)x
+                : (string?)x?["message"] + ((int?)x?["line"] is { } line ? $" (line {line})" : "")));
         if (o["success"] is JsonValue sv && sv.TryGetValue<bool>(out var ok) && !ok && o["message"] is JsonValue m) return (string?)m;
         return null;
     }
@@ -161,17 +166,18 @@ public static class UnityEval
         var sb = new System.Text.StringBuilder();
         sb.Append("{\"scene\":\"").Append(esc(scene.path)).Append("\",\"unity\":\"").Append(UnityEngine.Application.unityVersion)
           .Append("\",\"from\":\"").Append(esc(from)).Append("\",\"sel\":").Append(UnityEditor.Selection.activeInstanceID).Append(",\"nodes\":[");
-        var stack = new System.Collections.Generic.Stack<System.Tuple<UnityEngine.Transform, int>>();
+        // KeyValuePair, not System.Tuple: on Unity 6000.0 ExCSS.Unity also defines System.Tuple (CS0433)
+        var stack = new System.Collections.Generic.Stack<System.Collections.Generic.KeyValuePair<UnityEngine.Transform, int>>();
         var roots = scene.GetRootGameObjects();
-        for (int i = roots.Length - 1; i >= 0; i--) stack.Push(System.Tuple.Create(roots[i].transform, 0));
+        for (int i = roots.Length - 1; i >= 0; i--) stack.Push(new System.Collections.Generic.KeyValuePair<UnityEngine.Transform, int>(roots[i].transform, 0));
         int n = 0;
         while (stack.Count > 0 && n < 5000) {
-            var e = stack.Pop(); var t = e.Item1;
+            var e = stack.Pop(); var t = e.Key;
             if (n++ > 0) sb.Append(',');
-            sb.Append("{\"id\":").Append(t.gameObject.GetInstanceID()).Append(",\"d\":").Append(e.Item2)
+            sb.Append("{\"id\":").Append(t.gameObject.GetInstanceID()).Append(",\"d\":").Append(e.Value)
               .Append(",\"n\":\"").Append(esc(t.name)).Append("\",\"a\":").Append(t.gameObject.activeInHierarchy ? "1" : "0")
               .Append(",\"c\":").Append(t.childCount).Append('}');
-            for (int c = t.childCount - 1; c >= 0; c--) stack.Push(System.Tuple.Create(t.GetChild(c), e.Item2 + 1));
+            for (int c = t.childCount - 1; c >= 0; c--) stack.Push(new System.Collections.Generic.KeyValuePair<UnityEngine.Transform, int>(t.GetChild(c), e.Value + 1));
         }
         sb.Append("],\"count\":").Append(n).Append(",\"truncated\":").Append(stack.Count > 0 ? "true" : "false").Append(",\"scenes\":[");
         var scenes = new System.Collections.Generic.List<string>();

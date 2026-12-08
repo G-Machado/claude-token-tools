@@ -87,4 +87,26 @@ public class UnityEvalTests
         Assert.EndsWith("return sb.ToString();", UnityEval.InspectScript(1));
         Assert.StartsWith("string path = \"Assets/A \\\"x\\\".unity\";", UnityEval.OpenSceneScript("Assets/A \"x\".unity"));
     }
+
+    [Fact]
+    public void NoScriptUsesSystemTuple()
+    {
+        // Unity 6000.0's ExCSS.Unity also defines System.Tuple: CS0433, the snapshot never compiled there (2026-12-04)
+        foreach (var s in new[] { UnityEval.SnapshotScript("C:/x.png"), UnityEval.InspectScript(1), UnityEval.OpenSceneScript("Assets/a.unity") })
+            foreach (var use in new[] { "Tuple<", "Tuple.Create", "ValueTuple" })
+                Assert.DoesNotContain(use, s);
+    }
+
+    [Fact]
+    public void ACompileWarningIsNotTheErrorButACompileErrorIs()
+    {
+        // the shape the CLI returns: outer success true, result null, errors and warnings side by side
+        const string s = """{"success":true,"data":{"result":{"output":null,"diagnostics":[{"severity":"error","message":"The type 'Tuple<T1, T2>' exists in both","line":43,"id":"CS0433"},{"severity":"warning","message":"Unreachable code detected","line":65}],"success":true,"result":null}}}""";
+        var o = UnityEval.ReadEval(s);
+        Assert.False(o.Ok);
+        Assert.Equal("the script did not compile: The type 'Tuple<T1, T2>' exists in both (line 43)", o.Error);
+        var w = UnityEval.ReadEval("""{"output":null,"diagnostics":[{"severity":"warning","message":"Unreachable code detected"}],"success":true,"result":"42"}""");
+        Assert.True(w.Ok);
+        Assert.Equal("42", w.Value);
+    }
 }
