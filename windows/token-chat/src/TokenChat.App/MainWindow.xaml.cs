@@ -37,6 +37,12 @@ public partial class MainWindow : Window
             return tab;
         };
         remote.CloseTab = CloseSession;
+        // a phone's History row: as the desktop's, the open tab or a read-only one (OpenPast shows it before its first await)
+        remote.OpenPast = s =>
+        {
+            OpenPast(s, null);
+            return _tabs.FirstOrDefault(t => string.Equals(t.SessionId, s.SessionId, StringComparison.OrdinalIgnoreCase));
+        };
         // the pinned manager tab: opened in the background (selected only into an empty window), after the launch request,
         // so a restore's manager tab is found rather than doubled
         _manager = new ManagerHost(_tabs, (dir, prompt) =>

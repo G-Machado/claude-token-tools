@@ -40,6 +40,7 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     private val _rows = MutableStateFlow<List<Row>>(emptyList())
     private val _projects = MutableStateFlow<Msg.Projects?>(null)
     private val _org = MutableStateFlow<Msg.Org?>(null)
+    private val _history = MutableStateFlow<Msg.History?>(null)
     /** Non-null while the organogram screen is open: the cards whose read comments it lists. */
     private var orgExpanded: Set<String>? = null
     /** Prompts typed while offline, oldest first; flushed in order on the next Live. */
@@ -55,6 +56,7 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     val rows: StateFlow<List<Row>> = _rows.asStateFlow()
     val projects: StateFlow<Msg.Projects?> = _projects.asStateFlow()
     val org: StateFlow<Msg.Org?> = _org.asStateFlow()
+    val history: StateFlow<Msg.History?> = _history.asStateFlow()
     val outbox: StateFlow<List<Queued>> = _outbox.asStateFlow()
     /** One-shot messages: opened, turn, error, swapped. */
     val events: SharedFlow<Msg> = _events.asSharedFlow()
@@ -82,6 +84,8 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
             is Msg.Patch -> _rows.update { applyPatch(it, m) }
             is Msg.Projects -> _projects.value = m
             is Msg.Org -> _org.value = m
+            // also an event: the History screen tells a fresh answer from a cached one (an old PC never answers)
+            is Msg.History -> { _history.value = m; _events.tryEmit(m) }
             is Msg.Opened, is Msg.TurnDone, is Msg.Error, is Msg.Swapped, is Msg.Commented -> _events.tryEmit(m)
             is Msg.Unknown -> Unit
         }
@@ -125,6 +129,8 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     fun decline(t: Target) = connection.send(Ops.decline(t))
     fun card(t: Target, key: String) = connection.send(Ops.card(t, key))
     fun requestProjects() = connection.send(Ops.projects())
+    fun requestHistory() = connection.send(Ops.history())
+    fun openPast(sid: String) = connection.send(Ops.historyOpen(sid))
     fun openOrg() { val e = orgExpanded ?: emptySet(); orgExpanded = e; connection.send(Ops.org(e)) }
     fun closeOrg() { orgExpanded = null; connection.send(Ops.orgClose()) }
     /** Shows or hides card [key]'s read comments. */

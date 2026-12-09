@@ -306,6 +306,25 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             case "projects":
                 c.Send(Projects());
                 return;
+            // the History page: past transcripts newest first (the whole corpus is read off the UI thread, cached per file)
+            case "history":
+                _past = await Task.Run(() => TokenChat.Core.Analytics.PastSessions.Load(RecentProjects.DefaultRoot));
+                c.Send(History(_past));
+                return;
+            // a History row: the tab already holding it, else a read-only tab of its transcript; the page then shows it
+            case "history-open" when OpenPast is { } openPast && (string?)op["sid"] is { Length: > 0 } sid:
+                var past = Past(_past, sid);
+                if (past is null)
+                {
+                    _past = await Task.Run(() => TokenChat.Core.Analytics.PastSessions.Load(RecentProjects.DefaultRoot));
+                    past = Past(_past, sid);
+                }
+                if (past is null || openPast(past) is not { } shown) { c.Send(new JsonObject { ["type"] = "error", ["text"] = "that session's transcript is gone" }); return; }
+                c.ShowEditor(null);
+                c.Send(new JsonObject { ["type"] = "opened", ["tab"] = TabId(shown) });
+                c.Show(shown, TabId(shown));
+                c.Send(TabList());
+                return;
             // the organogram: sent now and again on each sidebar refresh it changes, until org-close
             case "org":
                 c.Org = op["expanded"] is JsonArray ex
@@ -616,6 +635,27 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     public Func<string, string?, string?, string?, SessionTab>? NewSession { get; set; }
     /// <summary>The window's close for a session row, set by MainWindow.</summary>
     public Action<SessionTab>? CloseTab { get; set; }
+    /// <summary>The window's open for a History row (the tab holding it, else a read-only one), set by MainWindow.</summary>
+    public Func<TokenChat.Core.Analytics.PastSession, SessionTab?>? OpenPast { get; set; }
+
+    List<TokenChat.Core.Analytics.PastSession>? _past;
+    const int HistoryMax = 400;
+
+    static TokenChat.Core.Analytics.PastSession? Past(List<TokenChat.Core.Analytics.PastSession>? all, string sid) =>
+        all?.FirstOrDefault(p => string.Equals(p.SessionId, sid, StringComparison.OrdinalIgnoreCase));
+
+    JsonObject History(List<TokenChat.Core.Analytics.PastSession> all) => new()
+    {
+        ["type"] = "history",
+        ["total"] = all.Count,
+        ["items"] = new JsonArray([.. all.Take(HistoryMax).Select(p => (JsonNode)new JsonObject
+        {
+            ["sid"] = p.SessionId, ["title"] = p.Heading, ["project"] = p.Project, ["cwd"] = p.Cwd,
+            ["when"] = p.LastWriteUtc.ToString("o"), ["cycles"] = p.Cycles, ["cost"] = Math.Round(p.CostUsd, 2),
+            ["tokenchat"] = p.TokenChat,
+            ["open"] = tabs.Any(t => string.Equals(t.SessionId, p.SessionId, StringComparison.OrdinalIgnoreCase)),
+        })]),
+    };
 
     /// <summary>One message to every connected phone (the auto-switch's "swapped"). UI thread.</summary>
     public void Broadcast(JsonObject message) { foreach (var c in _clients) c.Send(message); }

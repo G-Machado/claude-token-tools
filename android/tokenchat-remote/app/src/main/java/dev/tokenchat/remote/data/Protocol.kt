@@ -194,6 +194,14 @@ data class AppBuild(val code: Int, val name: String?, val size: Long?)
 
 data class ProjectItem(val path: String, val name: String, val used: String?)
 
+/** One History row: a past session transcript on the PC (TokenChat.Core PastSession). [open]: a PC tab holds it now. */
+data class PastItem(
+    val sid: String, val title: String, val project: String, val cwd: String?, val `when`: String?,
+    val cycles: Int, val cost: Double, val tokenChat: Boolean, val open: Boolean,
+) {
+    fun matches(q: String): Boolean = q.isBlank() || title.contains(q, true) || project.contains(q, true) || sid.startsWith(q.trim(), true)
+}
+
 /** One organogram card (TokenChat.Core OrgNode): kind manager | project | session | parked | more | comment.
  *  [read] counts the comments the manager has read; [expanded] = those are shown as comment children. */
 data class OrgNode(
@@ -223,6 +231,8 @@ sealed interface Msg {
     data class TurnDone(val tab: Int?, val title: String?, val project: String?, val snippet: String?, val error: Boolean) : Msg
     data class Projects(val model: String?, val effort: String?, val items: List<ProjectItem>) : Msg
     data class Opened(val tab: Int) : Msg
+    /** The answer to [Ops.history]: newest first, at most what the PC sends of [total]. */
+    data class History(val total: Int, val items: List<PastItem>) : Msg
     data class Org(val header: String, val manager: OrgNode?, val projects: List<OrgNode>) : Msg
     data class Commented(val key: String, val ok: Boolean, val error: String?) : Msg
     data class Error(val text: String, val aid: Int?) : Msg
@@ -268,6 +278,10 @@ sealed interface Msg {
                 o.objs("items").map { ProjectItem(it.str("path") ?: "", it.str("name") ?: "", it.str("used")) },
             )
             "opened" -> o.int("tab")?.let { Opened(it) } ?: Unknown("opened", o)
+            "history" -> o.objs("items").map {
+                PastItem(it.str("sid") ?: "", it.str("title") ?: "", it.str("project") ?: "", it.str("cwd"), it.str("when"),
+                    it.int("cycles") ?: 0, it.dbl("cost") ?: 0.0, it.bool("tokenchat"), it.bool("open"))
+            }.let { History(o.int("total") ?: it.size, it) }
             "org" -> Org(o.str("header") ?: "", o.obj("manager")?.let(OrgNode::parse), o.objs("projects").map(OrgNode::parse))
             "commented" -> Commented(o.str("key") ?: "", o.bool("ok"), o.str("error"))
             "error" -> Error(o.str("text") ?: "", o.int("aid"))
@@ -319,6 +333,10 @@ object Ops {
     fun decline(t: Target) = op("decline") { target(t) }
     fun card(t: Target, key: String) = op("card") { target(t); put("key", key) }
     fun projects() = op("projects")
+    /** The PC's past sessions; an older TokenChat ignores it (no reply). */
+    fun history() = op("history")
+    /** Opens past session [sid] on the PC (its tab, else a read-only one); the server answers `opened`. */
+    fun historyOpen(sid: String) = op("history-open") { put("sid", sid) }
     /** Show the organogram: the server sends it now and again whenever it changes, until [orgClose]. [expanded]: card
      *  keys whose read comments to list. */
     fun org(expanded: Set<String>) = op("org") { put("expanded", kotlinx.serialization.json.JsonArray(expanded.map { JsonPrimitive(it) })) }

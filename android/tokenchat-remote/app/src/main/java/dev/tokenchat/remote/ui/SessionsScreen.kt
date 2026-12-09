@@ -94,7 +94,7 @@ fun actionsFor(app: TokenChatApp, t: Target) = object : CardActions {
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, onSettings: () -> Unit = {}, onOrg: () -> Unit = {}) {
+fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, onSettings: () -> Unit = {}, onOrg: () -> Unit = {}, onHistory: () -> Unit = {}) {
     val c = LocalTokenColors.current
     val store = app.store
     val state by store.state.collectAsStateWithLifecycle()
@@ -161,6 +161,7 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Reconnect now") }, onClick = { menu = false; app.connection.retryNow() })
                             DropdownMenuItem(text = { Text("Organogram") }, onClick = { menu = false; onOrg() })
+                            DropdownMenuItem(text = { Text("History") }, onClick = { menu = false; onHistory() })
                             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
                         }
                     }

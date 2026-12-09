@@ -37,7 +37,11 @@ fun AppRoot(
         composable("sessions") {
             SessionsScreen(app, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } }, onNew = { sheet = true },
                 onSettings = { nav.navigate("settings") { launchSingleTop = true } },
-                onOrg = { nav.navigate("org") { launchSingleTop = true } })
+                onOrg = { nav.navigate("org") { launchSingleTop = true } },
+                onHistory = { nav.navigate("history") { launchSingleTop = true } })
+        }
+        composable("history") {
+            HistoryScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
         }
         composable("org") {
             OrgScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })

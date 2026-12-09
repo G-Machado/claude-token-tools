@@ -151,4 +151,18 @@ class ProtocolTest {
         assertEquals("""{"op":"comment","key":"S:1","text":"hi"}""", Ops.comment("S:1", "hi").compact())
         assertEquals("""{"op":"org","expanded":["M"]}""", Ops.org(setOf("M")).compact())
     }
+
+    @Test fun history() {
+        val h = msg<Msg.History>("""{"type":"history","total":812,"items":[{"sid":"abc12345-x","title":"Fix the radar","project":"Pancreas",
+            "cwd":"C:/p","when":"2026-12-09T17:08:34.5961997Z","cycles":3,"cost":1.25,"tokenchat":true,"open":false},
+            {"sid":"def","title":"untitled · def","project":"","cwd":null,"when":null,"cycles":0,"cost":0,"tokenchat":false,"open":true}]}""")
+        assertEquals(812, h.total); assertEquals(2, h.items.size)
+        val a = h.items[0]
+        assertEquals(1.25, a.cost, 0.0); assertEquals(3, a.cycles); assertTrue(a.tokenChat); assertFalse(a.open)
+        assertTrue(a.matches("radar")); assertTrue(a.matches("pancreas")); assertTrue(a.matches("ABC1")); assertFalse(a.matches("zzz"))
+        assertTrue(h.items[1].open); assertNull(h.items[1].cwd)
+        assertEquals("5m", RowText.ago(a.`when`, java.time.Instant.parse("2026-12-09T17:13:40Z").toEpochMilli()))
+        assertEquals("""{"op":"history"}""", Ops.history().compact())
+        assertEquals("""{"op":"history-open","sid":"abc"}""", Ops.historyOpen("abc").compact())
+    }
 }
