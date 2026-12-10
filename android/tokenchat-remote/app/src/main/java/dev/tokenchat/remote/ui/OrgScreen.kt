@@ -148,7 +148,7 @@ fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, 
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { if (!imeOpen) MainNavBar(Section.Manager, onSection) },
+        bottomBar = { if (!imeOpen) MainNavBar(Section.Manager, onSection, store.manager.collectAsStateWithLifecycle().value) },
     ) { pad ->
         // inner screens get the space above the bar; consuming the padding keeps their own insets from doubling it
         Box(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
@@ -218,6 +218,28 @@ private fun LoadingCards(c: TokenColors, modifier: Modifier) {
 
 /** Cards depth-first: the manager, each open project with its sessions, then the parked-only projects as pills. Tree
  *  rails join a card to its parent; a session card's tap shows its queued tasks; its open button opens the tab. */
+/** One task table row, two lines for a phone: status and title, then project · owner · age, blockers, what it needs. */
+@Composable
+private fun BoardTaskRow(t: dev.tokenchat.remote.data.BoardRow, c: TokenColors, modifier: Modifier) {
+    val done = t.state == "completed"
+    val tone = when (t.state) { "plan_review" -> c.yellow; "in_progress" -> c.blue; "ready" -> c.green; "blocked" -> c.orange; else -> c.faint }
+    Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(when (t.state) { "plan_review" -> "plan review"; "in_progress" -> "in progress"; "completed" -> "done"; else -> t.state },
+                fontSize = 11.sp, color = tone, fontWeight = FontWeight.SemiBold,
+                modifier = Modifier.background(tone.copy(alpha = .14f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(t.title, fontSize = 13.sp, color = if (done) c.faint else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        val meta = listOf(t.project, t.owner, t.age).filter { it.isNotEmpty() }.joinToString(" · ")
+        Row {
+            Text(meta, fontSize = 11.sp, color = c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
+            if (t.blockedBy.isNotEmpty()) Text("  after ${t.blockedBy}", fontSize = 11.sp, color = c.orange, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (t.needs.isNotEmpty()) Text("  ${t.needs}", fontSize = 11.sp, color = c.yellow, fontWeight = FontWeight.SemiBold, maxLines = 1)
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun OrgList(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, onOpen: (Int) -> Unit, modifier: Modifier) {
@@ -231,7 +253,7 @@ private fun OrgList(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, o
         out.distinctBy { it.node.key }
     }
     val chips = org.projects.filter { it.dim }
-    if (lines.isEmpty() && chips.isEmpty()) {
+    if (lines.isEmpty() && chips.isEmpty() && org.tasks.isEmpty()) {
         Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
             Text("No open sessions", fontSize = 15.sp, color = c.dim)
             Spacer(Modifier.height(4.dp))
@@ -240,6 +262,24 @@ private fun OrgList(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, o
         return
     }
     LazyColumn(modifier, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // the board's task table above the organogram: open tasks of every project, today's finished ones
+        if (org.tasks.isNotEmpty()) {
+            val open = org.tasks.count { it.state != "completed" }
+            val yours = org.tasks.count { it.needs.isNotEmpty() }
+            item(key = "tasks-head") {
+                Text("Tasks · $open open · ${org.tasks.size - open} done today" + (if (yours > 0) " · $yours need you" else ""),
+                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.faint,
+                    modifier = Modifier.animateItem().padding(start = 4.dp, bottom = 2.dp))
+            }
+            org.tasks.forEach { t -> item(key = "task:" + t.id) { BoardTaskRow(t, c, Modifier.animateItem()) } }
+            item(key = "tasks-end") {
+                Column(Modifier.animateItem()) {
+                    Spacer(Modifier.height(6.dp))
+                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
+                    Spacer(Modifier.height(8.dp))
+                }
+            }
+        }
         lines.forEachIndexed { i, l ->
             item(key = l.node.key) {
                 Column(Modifier.animateItem()) {

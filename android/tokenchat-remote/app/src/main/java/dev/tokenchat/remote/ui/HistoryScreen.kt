@@ -92,7 +92,7 @@ fun HistoryScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, 
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { MainNavBar(Section.History, onSection) },
+        bottomBar = { MainNavBar(Section.History, onSection, store.manager.collectAsStateWithLifecycle().value) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),

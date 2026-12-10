@@ -40,6 +40,7 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     private val _rows = MutableStateFlow<List<Row>>(emptyList())
     private val _projects = MutableStateFlow<Msg.Projects?>(null)
     private val _org = MutableStateFlow<Msg.Org?>(null)
+    private val _manager = MutableStateFlow<ManagerInfo?>(null)
     private val _history = MutableStateFlow<Msg.History?>(null)
     /** Non-null while the organogram screen is open: the cards whose read comments it lists. */
     private var orgExpanded: Set<String>? = null
@@ -49,6 +50,8 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
 
     val hello: StateFlow<Msg.Hello?> = _hello.asStateFlow()
     val tabs: StateFlow<List<TabInfo>> = _tabs.asStateFlow()
+    /** The manager tab's figures for the Manager nav item; null while none is open (or an older PC). */
+    val manager: StateFlow<ManagerInfo?> = _manager.asStateFlow()
     val side: StateFlow<List<SideRow>> = _side.asStateFlow()
     val usage: StateFlow<List<Account>> = _usage.asStateFlow()
     val attention: StateFlow<List<Pending>> = _attention.asStateFlow()
@@ -78,7 +81,7 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
     fun reduce(m: Msg) {
         when (m) {
             is Msg.Hello -> _hello.value = m
-            is Msg.Tabs -> { _tabs.value = m.tabs; _side.value = m.side; _usage.value = m.usage }
+            is Msg.Tabs -> { _tabs.value = m.tabs; _side.value = m.side; _usage.value = m.usage; _manager.value = m.manager }
             is Msg.Attention -> _attention.value = m.pending
             is Msg.Snapshot -> if (m.tab == null || m.tab == _selected.value) _rows.value = m.items
             is Msg.Patch -> _rows.update { applyPatch(it, m) }

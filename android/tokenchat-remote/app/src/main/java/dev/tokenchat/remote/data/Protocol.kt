@@ -139,6 +139,8 @@ data class TabInfo(
     val sid: String? = null, val last: String? = null, val snippet: String? = null, val pinned: Boolean = false,
     /** A past session opened from History: no claude behind it, so no composer. */
     val readOnly: Boolean = false,
+    /** The manager tab: left out of Sessions, its figures ride on the Manager nav item ([ManagerInfo]). */
+    val manager: Boolean = false,
 ) {
     val working get() = state == "working"
 }
@@ -202,6 +204,20 @@ data class PastItem(
     fun matches(q: String): Boolean = q.isBlank() || title.contains(q, true) || project.contains(q, true) || sid.startsWith(q.trim(), true)
 }
 
+/** The manager tab's figures for the Manager nav item: [state] working | idle | waiting | exited, [needs] = it waits
+ *  on the user, [ctx] context in k (0 unknown), [cache] cache minutes left (-1 unknown). */
+data class ManagerInfo(val tab: Int?, val state: String, val needs: Boolean, val ctx: Int, val cache: Int) {
+    /** "84k · 42m", "" with neither (the desktop's ManagerTab.Badge). */
+    val badge: String get() = if (ctx <= 0 && cache < 0) "" else "${if (ctx > 0) "${ctx}k" else "?"} · ${if (cache >= 0) "${cache}m" else "?"}"
+}
+
+/** One row of the task table above the organogram (TokenChat.Core BoardTask): [state] plan_review | in_progress | ready
+ *  | blocked | completed (today only), [age] since it was updated ("12m"), [needs] what the user has to do ("" none). */
+data class BoardRow(
+    val id: String, val project: String, val title: String, val state: String, val owner: String, val age: String,
+    val blockedBy: String, val needs: String,
+)
+
 /** One organogram card (TokenChat.Core OrgNode): kind manager | project | session | parked | more | comment | task.
  *  [read] counts the comments the manager has read; [expanded] = those are shown as comment children.
  *  [queued] = a session card whose queued board tasks are shown as task children; [state] = a task's board state
@@ -227,7 +243,8 @@ data class OrgNode(
 sealed interface Msg {
     /** [app] the APK the PC serves at /app.apk (its versionCode/versionName), null when it has none. */
     data class Hello(val name: String, val version: String?, val hosts: List<String>, val app: AppBuild? = null) : Msg
-    data class Tabs(val side: List<SideRow>, val tabs: List<TabInfo>, val usage: List<Account> = emptyList()) : Msg
+    data class Tabs(val side: List<SideRow>, val tabs: List<TabInfo>, val usage: List<Account> = emptyList(),
+        val manager: ManagerInfo? = null) : Msg
     data class Snapshot(val tab: Int?, val items: List<Row>) : Msg
     /** [items] changed top-level rows (whole, children included); [order] the full top-level id order, when it moved. */
     data class Patch(val items: List<Row>, val order: List<Int>?) : Msg
@@ -237,7 +254,7 @@ sealed interface Msg {
     data class Opened(val tab: Int) : Msg
     /** The answer to [Ops.history]: newest first, at most what the PC sends of [total]. */
     data class History(val total: Int, val items: List<PastItem>) : Msg
-    data class Org(val header: String, val manager: OrgNode?, val projects: List<OrgNode>) : Msg
+    data class Org(val header: String, val manager: OrgNode?, val projects: List<OrgNode>, val tasks: List<BoardRow> = emptyList()) : Msg
     data class Commented(val key: String, val ok: Boolean, val error: String?) : Msg
     data class Error(val text: String, val aid: Int?) : Msg
     /** The answer to [Ops.swap]: [error] null when the PC switched to account [n]. */
@@ -261,10 +278,11 @@ sealed interface Msg {
                         it.int("id") ?: 0, it.str("title") ?: "", it.str("project"), it.str("color"),
                         it.str("state") ?: "idle", it.str("status"), it.bool("waiting"), it.bool("ready"),
                         it.str("step"), it.str("sid"), it.str("last"), it.str("snippet"), it.bool("pinned"),
-                        it.bool("readOnly"),
+                        it.bool("readOnly"), it.bool("manager"),
                     )
                 },
                 o.objs("usage").map(Account::parse),
+                o.obj("managerInfo")?.let { ManagerInfo(it.int("tab"), it.str("state") ?: "idle", it.bool("needs"), it.int("ctx") ?: 0, it.int("cache") ?: -1) },
             )
             "snapshot" -> Snapshot(o.int("tab"), o.objs("items").map(Row::parse))
             "patch" -> Patch(
@@ -286,7 +304,11 @@ sealed interface Msg {
                 PastItem(it.str("sid") ?: "", it.str("title") ?: "", it.str("project") ?: "", it.str("cwd"), it.str("when"),
                     it.int("cycles") ?: 0, it.dbl("cost") ?: 0.0, it.bool("tokenchat"), it.bool("open"))
             }.let { History(o.int("total") ?: it.size, it) }
-            "org" -> Org(o.str("header") ?: "", o.obj("manager")?.let(OrgNode::parse), o.objs("projects").map(OrgNode::parse))
+            "org" -> Org(o.str("header") ?: "", o.obj("manager")?.let(OrgNode::parse), o.objs("projects").map(OrgNode::parse),
+                o.objs("tasks").map {
+                    BoardRow(it.str("id") ?: "", it.str("project") ?: "", it.str("title") ?: "", it.str("state") ?: "", it.str("owner") ?: "",
+                        it.str("age") ?: "", it.str("blockedBy") ?: "", it.str("needs") ?: "")
+                })
             "commented" -> Commented(o.str("key") ?: "", o.bool("ok"), o.str("error"))
             "error" -> Error(o.str("text") ?: "", o.int("aid"))
             "swapped" -> Swapped(o.str("n") ?: "", o.str("error"), o.bool("auto"), o.str("detail"))

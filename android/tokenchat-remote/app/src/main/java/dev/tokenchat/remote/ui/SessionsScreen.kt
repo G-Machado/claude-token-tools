@@ -171,7 +171,7 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
         },
         // the dedicated buttons: Manager is the organogram and the manager chat as one section
         bottomBar = {
-            MainNavBar(Section.Sessions) { if (it == Section.Manager) onOrg() else if (it == Section.History) onHistory() }
+            MainNavBar(Section.Sessions, { if (it == Section.Manager) onOrg() else if (it == Section.History) onHistory() }, store.manager.collectAsStateWithLifecycle().value)
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(
@@ -240,7 +240,7 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
                     }
                 } else {
                     // no sidebar (an old server): this window's tabs, grouped by project
-                    tabs.groupBy { it.project ?: "" }.forEach { (proj, ts) ->
+                    tabs.filterNot { it.manager }.groupBy { it.project ?: "" }.forEach { (proj, ts) ->
                         item(key = "hp$proj") { GroupHeader(SideRow.Header(proj.ifEmpty { "other" }, ts.first().color, ts.size, false, null), false) {} }
                         items(ts, key = { "t" + it.id }) { t ->
                             SessionRow(SideRow.Session(t.id, t.title, t.project, t.color, t.state, 0, false, null), t, Unread.isUnread(t, seen), now, rowActions, pending[t.id] ?: 0)
