@@ -30,6 +30,10 @@ public partial class OrgView : UserControl
     public event Action<Checkpoint>? Unpark;
     /// <summary>"+n parked": the sidebar's parked pane has the full list.</summary>
     public event Action? ShowParked;
+    /// <summary>A card the docked manager can be asked about was clicked: focus its chat on it (OrgFocus).</summary>
+    public event Action<OrgNode>? Talk;
+    /// <summary>True while a manager is docked; else a click goes to the card's tab as before.</summary>
+    public Func<bool>? CanTalk { get; set; }
 
     public OrgView()
     {
@@ -60,9 +64,13 @@ public partial class OrgView : UserControl
     {
         if (_side is null) return;
         if (_compose is { IsOpen: true }) return; // its Closed redraws
-        var (tree, tabs) = _side.Org(_expanded);
+        // beside the docked manager: live tabs only, no manager card (its chat is right there), no legend or totals
+        var minimal = Minimal;
+        var (tree, tabs) = _side.Org(_expanded, liveOnly: minimal);
+        if (minimal) tree = tree with { Manager = null };
         _tabs = tabs;
-        Totals.Text = tree.Header;
+        Totals.Text = minimal ? "" : tree.Header;
+        Legend.Visibility = minimal ? Visibility.Collapsed : Visibility.Visible;
         var avail = Avail(Scroll.ActualWidth > 0 ? Scroll.ActualWidth : ActualWidth);
         _per = OrgLayout.PerBand(avail);
         var place = OrgLayout.Place(tree, avail > 0 ? avail : double.PositiveInfinity);
@@ -100,8 +108,12 @@ public partial class OrgView : UserControl
         return path;
     }
 
+    /// <summary>True while a manager is docked beside the page: the plain, live-only organogram.</summary>
+    bool Minimal => CanTalk?.Invoke() == true;
+
     FrameworkElement Card(OrgNode n)
     {
+        var minimal = Minimal;
         var flat = n.Kind is OrgKind.Parked or OrgKind.More;
         var chip = n.Kind == OrgKind.Project && n.Dim;
         var title = new TextBlock
@@ -122,6 +134,11 @@ public partial class OrgView : UserControl
             head.Children.Add(dot);
         }
         // right-docked, so before the title: the add-comment glyph (on hover), then the read-comments toggle
+        var go = Target(n);
+        var talk = CanTalk?.Invoke() == true && OrgFocus.Line(n) is not null;
+        // a click talks to the manager about the card, so its tab (or unpark) moves to a hover glyph and a double-click
+        FrameworkElement? open = talk && go is not null ? OpenGlyph(n, go) : null;
+        if (open is not null) { DockPanel.SetDock(open, Dock.Right); head.Children.Add(open); }
         FrameworkElement? add = n.CanComment ? AddComment(n) : null;
         if (add is not null) { DockPanel.SetDock(add, Dock.Right); head.Children.Add(add); }
         if (n.ReadComments.Count > 0) { var read = ReadToggle(n); DockPanel.SetDock(read, Dock.Right); head.Children.Add(read); }
@@ -136,9 +153,10 @@ public partial class OrgView : UserControl
 
         var body = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         body.Children.Add(head);
-        if (!flat && n.Sub.Length > 0)
+        var subText = minimal ? OrgModel.Brief(n) : n.Sub;
+        if (!flat && subText.Length > 0)
         {
-            var sub = new TextBlock { Text = n.Sub, FontSize = 11.5, Margin = new Thickness(0, chip ? 1 : 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
+            var sub = new TextBlock { Text = subText, FontSize = 11.5, Margin = new Thickness(0, chip ? 1 : 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             sub.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
             body.Children.Add(sub);
         }
@@ -146,7 +164,7 @@ public partial class OrgView : UserControl
         var grid = new Grid();
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition());
-        if (!flat)
+        if (!flat && (!minimal || n.Accent == OrgAccent.Yellow))
         {
             var edge = new Border { Width = 3, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 1, 10, 1) };
             edge.SetResourceReference(Border.BackgroundProperty, n.Accent switch
@@ -160,7 +178,9 @@ public partial class OrgView : UserControl
 
         var card = new Border
         {
-            Child = grid, CornerRadius = new CornerRadius(flat ? 4 : 6), BorderThickness = new Thickness(flat ? 0 : 1),
+            Child = grid, CornerRadius = new CornerRadius(flat ? 4 : 6),
+            // minimal: no outline unless the card needs the user
+            BorderThickness = new Thickness(flat || minimal && n.Accent != OrgAccent.Yellow ? 0 : 1),
             Padding = flat ? new Thickness(8, 0, 8, 0) : chip ? new Thickness(10, 4, 12, 4) : new Thickness(10, 7, 12, 7),
             Opacity = chip ? .8 : 1,
             ToolTip = Tip(n),
@@ -173,14 +193,39 @@ public partial class OrgView : UserControl
             card.MouseEnter += (_, _) => add.Visibility = Visibility.Visible;
             card.MouseLeave += (_, _) => { if (_compose?.PlacementTarget != card || !_compose.IsOpen) add.Visibility = Visibility.Hidden; };
         }
-        if (Target(n) is { } go)
+        if (open is not null)
+        {
+            card.MouseEnter += (_, _) => open.Visibility = Visibility.Visible;
+            card.MouseLeave += (_, _) => open.Visibility = Visibility.Hidden;
+        }
+        if (talk || go is not null)
         {
             card.Cursor = Cursors.Hand;
             card.MouseEnter += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "Ghost");
             card.MouseLeave += (_, _) => card.SetResourceReference(Border.BackgroundProperty, ground);
-            card.MouseLeftButtonUp += (_, e) => { e.Handled = true; go(); };
+            if (talk)
+            {
+                card.ToolTip = "ask the manager about this" + (go is null ? "" : " · double-click: " + (Tip(n) ?? "open"));
+                card.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && go is not null) { e.Handled = true; go(); } };
+                card.MouseLeftButtonUp += (_, e) => { e.Handled = true; Talk?.Invoke(n); };
+            }
+            else card.MouseLeftButtonUp += (_, e) => { e.Handled = true; go!(); };
         }
         return card;
+    }
+
+    /// <summary>The hover glyph that does what a click did before the manager docked: its tab, or unpark.</summary>
+    static FrameworkElement OpenGlyph(OrgNode n, Action go)
+    {
+        var g = Glyph("", "Dim", 12, new Thickness(8, 0, 0, 0));
+        g.Visibility = Visibility.Hidden;
+        g.Cursor = Cursors.Hand;
+        g.ToolTip = n.Kind == OrgKind.Parked ? "unpark in a new tab" : n.Kind == OrgKind.Session ? "go to its tab" : Tip(n) ?? "open";
+        g.MouseEnter += (_, _) => g.SetResourceReference(TextBlock.ForegroundProperty, "Text");
+        g.MouseLeave += (_, _) => g.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
+        g.MouseLeftButtonDown += (_, e) => e.Handled = true;
+        g.MouseLeftButtonUp += (_, e) => { e.Handled = true; go(); };
+        return g;
     }
 
     /// <summary>The hover glyph that opens the comment box under its card.</summary>

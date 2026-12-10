@@ -46,9 +46,16 @@ public partial class SessionView : UserControl
             {
                 (left.Draft, left.DraftCaret) = (Input.Text, Input.CaretIndex);
                 left.RevealRequested -= OnReveal;
+                left.DraftPushed -= OnDraftPushed;
+                if (left.DraftPull == Pull) left.DraftPull = null;
             }
             var back = e.NewValue as SessionTab;
-            if (back is not null) back.RevealRequested += OnReveal;
+            if (back is not null)
+            {
+                back.RevealRequested += OnReveal;
+                back.DraftPushed += OnDraftPushed;
+                back.DraftPull = Pull;
+            }
             Input.Text = back?.Draft ?? "";
             Input.CaretIndex = Math.Min(back?.DraftCaret ?? 0, Input.Text.Length);
         };
@@ -56,6 +63,17 @@ public partial class SessionView : UserControl
         SaveDrafts += () => { if (DataContext is SessionTab t) (t.Draft, t.DraftCaret) = (Input.Text, Input.CaretIndex); };
         PreviewMouseDown += OnMouse4;
         PreviewMouseUp += OnMouse4;
+    }
+
+    Func<(string, int)>? _pull;
+    Func<(string, int)> Pull => _pull ??= () => (Input.Text, Input.CaretIndex);
+
+    void OnDraftPushed()
+    {
+        if (Tab is not { } tab) return;
+        Input.Text = tab.Draft;
+        Input.CaretIndex = Math.Min(tab.DraftCaret, Input.Text.Length);
+        Input.Focus();
     }
 
     /// <summary>The composer's text into the shown tab's Draft, which otherwise happens on a tab switch only.</summary>
@@ -212,11 +230,12 @@ public partial class SessionView : UserControl
 
     void OnVoiceState(VoiceLink.State state, string? detail) => Dispatcher.BeginInvoke(() => ShowVoice(state, detail));
 
-    void OnVoiceText(string text) => Dispatcher.BeginInvoke(() => InsertDictation(text));
+    // two views live at once (the chat, the organogram's docked manager): only the shown one takes dictation
+    void OnVoiceText(string text) => Dispatcher.BeginInvoke(() => { if (IsVisible) InsertDictation(text); });
 
     void OnVoicePartial(string text) => Dispatcher.BeginInvoke(() =>
     {
-        if (VoiceLink.Shared.Current is not (VoiceLink.State.Recording or VoiceLink.State.Transcribing)) return;
+        if (!IsVisible || VoiceLink.Shared.Current is not (VoiceLink.State.Recording or VoiceLink.State.Transcribing)) return;
         VoicePreview.Text = text + " …";
         VoicePreview.Visibility = Visibility.Visible;
     });

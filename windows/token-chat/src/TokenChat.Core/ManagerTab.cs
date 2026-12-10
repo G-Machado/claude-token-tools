@@ -53,9 +53,15 @@ public static class ManagerTab
     /// <summary>Same folder whatever the case, slash direction or trailing separator.</summary>
     public static bool IsManager(ManagerConfig cfg, string? cwd) => cwd is { Length: > 0 } && Norm(cwd) == Norm(cfg.Cwd);
 
+    /// <summary>A tab that can be the manager: in its folder, and not a worker unparked there under its own topic (board
+    /// dispatch opens docs workers in the manager's folder). No topic = a fresh /manager, restored or user-opened tab.</summary>
+    public static bool IsCandidate(ManagerConfig cfg, string? cwd, string? topic) =>
+        IsManager(cfg, cwd) && (topic is null || string.Equals(topic, "manager", StringComparison.OrdinalIgnoreCase));
+
     static string Norm(string p) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(p.Replace('/', '\\'))).ToLowerInvariant();
 
-    /// <summary>Open one when no tab is in its folder, unless the user closed it this run.</summary>
+    /// <summary>Open one when no tab is in its folder, unless the user closed it this run. Callers pass only
+    /// <see cref="IsCandidate"/> tabs' folders, so a worker there does not stand in for the manager.</summary>
     public static bool NeedsOpen(ManagerConfig cfg, IEnumerable<string?> openCwds, bool closedByUser) =>
         !closedByUser && !openCwds.Any(c => IsManager(cfg, c));
 

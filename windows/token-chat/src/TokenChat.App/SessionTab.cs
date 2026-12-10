@@ -281,6 +281,19 @@ public sealed class SessionTab : INotifyPropertyChanged, IAsyncDisposable
     public string Draft { get; set; } = "";
     public int DraftCaret { get; set; }
 
+    /// <summary>The composer's text from outside (an organogram card focusing the docked manager): a view showing this tab
+    /// takes it at once and focuses the input; otherwise it is the Draft the next view shows.</summary>
+    public void PushDraft(Func<string, (string Text, int Caret)> change)
+    {
+        if (DraftPull is { } pull) (Draft, DraftCaret) = pull();
+        (Draft, DraftCaret) = change(Draft);
+        DraftPushed?.Invoke();
+    }
+
+    /// <summary>The showing view's live composer (text, caret); set by SessionView while bound.</summary>
+    internal Func<(string, int)>? DraftPull { get; set; }
+    internal event Action? DraftPushed;
+
     /// <summary>"3 files ≈ 7.2k tokens" over the chips; empty with none.</summary>
     public string AttachmentsTotal => Attachments.Count == 0 ? ""
         : $"{Attachments.Count} file{(Attachments.Count == 1 ? "" : "s")} ≈ {Tokens.K(Attachments.Sum(a => a.Tokens))} tokens";

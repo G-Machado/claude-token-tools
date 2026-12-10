@@ -9,6 +9,18 @@ public class OrgModelTests
         OrgModel.Build(s, p ?? [], new OrgTotals(), mgr, inbox);
 
     [Fact]
+    public void Brief_is_one_plain_status_per_card()
+    {
+        var t = Build([S("a", @"C:\P"), S("b", @"C:\P", st: OrgStatus.Running), S("c", @"C:\Q", st: OrgStatus.Waiting)]);
+        var p = t.Projects.Single(x => x.Title == "P");
+        var q = t.Projects.Single(x => x.Title == "Q");
+        Assert.Equal("2 tabs", OrgModel.Brief(p));
+        Assert.Equal("needs you", OrgModel.Brief(q));
+        Assert.Equal(["idle", "working"], p.Children.Select(OrgModel.Brief));
+        Assert.Equal("needs you", OrgModel.Brief(q.Children[0]));
+    }
+
+    [Fact]
     public void Same_folder_whatever_case_or_slashes_is_one_column()
     {
         var t = Build([S("a", @"C:\Work\Game"), S("b", "c:/work/game/"), S("c", @"C:\Work\Tools")]);

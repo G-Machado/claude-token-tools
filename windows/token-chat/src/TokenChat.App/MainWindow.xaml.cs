@@ -55,6 +55,14 @@ public partial class MainWindow : Window
         }, CloseSession, text => Side.Say(text), Dispatcher);
         Loaded += (_, _) => Dispatcher.BeginInvoke(_manager.Start, System.Windows.Threading.DispatcherPriority.ApplicationIdle);
         Closed += (_, _) => _manager.Stop();
+        // one manager, docked on the organogram page only: never the chat's tab as well
+        _manager.TabChanged += DockManager;
+        Org.CanTalk = () => _manager.Tab is not null;
+        Org.Talk += n =>
+        {
+            if (_manager.Tab is not { } m || OrgFocus.Line(n) is not { } line) return;
+            m.PushDraft(d => OrgFocus.Apply(d, line));
+        };
         _sidebar.Refreshed += SyncSidebar;
         Side.List.ItemsSource = _sidebar.Items;
         Side.Model = _sidebar;
@@ -118,11 +126,13 @@ public partial class MainWindow : Window
     /// <summary>Shows a session's chat and selects its row.</summary>
     void Select(SessionTab tab)
     {
+        // the manager's row, card, phone select or restore: its one place is the organogram page
+        if (_manager.Holds(tab)) { ShowOrg(); return; }
         Chat.Content = tab;
         Start.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
-        Org.Visibility = Visibility.Collapsed;
+        OrgPage.Visibility = Visibility.Collapsed;
         History.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Visible;
         Side.AnalyticsRow.IsChecked = false;
@@ -141,7 +151,7 @@ public partial class MainWindow : Window
         History.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Visible;
         Editor.Visibility = Visibility.Collapsed;
-        Org.Visibility = Visibility.Collapsed;
+        OrgPage.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed; // the view has no ground of its own: the chat would show through
         Start.Visibility = Visibility.Collapsed;
         _syncTo = null;
@@ -159,7 +169,7 @@ public partial class MainWindow : Window
         Analytics.Visibility = Visibility.Collapsed;
         History.Visibility = Visibility.Collapsed;
         Side.HistoryRow.IsChecked = false;
-        Org.Visibility = Visibility.Collapsed;
+        OrgPage.Visibility = Visibility.Collapsed;
         Start.Visibility = Visibility.Collapsed;
         Side.AnalyticsRow.IsChecked = false;
         Side.OrgRow.IsChecked = false;
@@ -176,7 +186,7 @@ public partial class MainWindow : Window
         Side.AnalyticsRow.IsChecked = false;
         Side.OrgRow.IsChecked = false;
         History.Visibility = Visibility.Visible;
-        Org.Visibility = Visibility.Collapsed;
+        OrgPage.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed;
@@ -251,7 +261,7 @@ public partial class MainWindow : Window
         Side.AnalyticsRow.IsChecked = false;
         Side.HistoryRow.IsChecked = false;
         History.Visibility = Visibility.Collapsed;
-        Org.Visibility = Visibility.Visible;
+        OrgPage.Visibility = Visibility.Visible;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed;
@@ -260,6 +270,32 @@ public partial class MainWindow : Window
         _syncing = true;
         Side.List.SelectedItem = null;
         _syncing = false;
+        DockManager();
+    }
+
+    GridLength _managerWidth = new(65, GridUnitType.Star);
+
+    /// <summary>The manager tab into the organogram's right column (collapsed while there is none). A manager the chat
+    /// was showing (a reopen selected into an empty window, a restore, a handoff's heir) moves here.</summary>
+    void DockManager()
+    {
+        var m = _manager.Tab;
+        if (ManagerChat.Content != m) ManagerChat.Content = m;
+        if (m is null)
+        {
+            if (ManagerColumn.Width.Value > 0) _managerWidth = ManagerColumn.Width;
+            (ManagerColumn.MinWidth, ManagerColumn.Width) = (0, new GridLength(0));
+            ManagerSplit.Visibility = Visibility.Collapsed;
+        }
+        else
+        {
+            (ManagerColumn.MinWidth, ManagerColumn.Width) = (300, _managerWidth);
+            ManagerSplit.Visibility = Visibility.Visible;
+        }
+        if (m is null || Chat.Content != m) return;
+        var shown = Chat.Visibility == Visibility.Visible;
+        Chat.Content = _tabs.FirstOrDefault(t => t != m && !t.HandedOff);
+        if (shown) ShowOrg();
     }
 
     void SyncSidebar()

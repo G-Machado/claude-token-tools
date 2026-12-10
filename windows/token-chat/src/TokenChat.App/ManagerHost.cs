@@ -135,6 +135,12 @@ sealed class ManagerHost
     /// <summary>True for the manager tab: its close asks first.</summary>
     public bool Holds(SessionTab t) => _cfg is not null && t == _tab;
 
+    /// <summary>The one manager tab, docked on the organogram page; null while there is none.</summary>
+    public SessionTab? Tab => _tab;
+
+    /// <summary>Adopt or Release moved <see cref="Tab"/>: a handoff's heir, a reopen, a close.</summary>
+    public event Action? TabChanged;
+
     /// <summary>The row's (or the remote page's) close: the user meant it, so no reopen until TokenChat restarts.</summary>
     public void Closing(SessionTab t)
     {
@@ -161,6 +167,7 @@ sealed class ManagerHost
         _sent = false;
         _turnEnded = false;
         RefreshWorkers(reread: true);
+        TabChanged?.Invoke();
     }
 
     void Release()
@@ -170,6 +177,7 @@ sealed class ManagerHost
         _tab.IsManager = false;
         _tab.Workers = [];
         _tab = null;
+        TabChanged?.Invoke();
     }
 
     void OnTurnEnded() => _dispatcher.BeginInvoke(() =>
@@ -187,12 +195,13 @@ sealed class ManagerHost
         if (_tab is null || !_tabs.Contains(_tab) || _tab.HandedOff)
         {
             Release();
-            if (_tabs.FirstOrDefault(t => !t.HandedOff && !t.IsReplay && ManagerTab.IsManager(cfg, t.Options.WorkingDirectory)) is { } found)
+            if (_tabs.FirstOrDefault(t => !t.HandedOff && !t.IsReplay && ManagerTab.IsCandidate(cfg, t.Options.WorkingDirectory, t.Topic)) is { } found)
                 Adopt(found);
         }
         if (_tab is null)
         {
-            if (ManagerTab.NeedsOpen(cfg, _tabs.Where(t => !t.HandedOff).Select(t => (string?)t.Options.WorkingDirectory), _closedByUser)
+            if (ManagerTab.NeedsOpen(cfg, _tabs.Where(t => !t.HandedOff && ManagerTab.IsCandidate(cfg, t.Options.WorkingDirectory, t.Topic))
+                    .Select(t => (string?)t.Options.WorkingDirectory), _closedByUser)
                 && ManagerTab.ShouldReopen(_lastReopen, now))
                 Open(_lastReopen is null ? "open" : "reopen (tab gone)");
             return;

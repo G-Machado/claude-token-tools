@@ -371,7 +371,8 @@ public sealed class Sidebar
 
     /// <summary>The organogram's inputs: this window's tabs with the feed's numbers, the parked strands and the manager's
     /// inbox. Keyed back to the tabs so a click can select one; a tab with no session id yet gets a stand-in key.</summary>
-    public (OrgTree Tree, IReadOnlyDictionary<string, SessionTab> Tabs) Org(IReadOnlySet<string>? expanded = null)
+    /// <param name="liveOnly">The desktop page beside the docked manager: open tabs only, no closed ones, no parked strands.</param>
+    public (OrgTree Tree, IReadOnlyDictionary<string, SessionTab> Tabs) Org(IReadOnlySet<string>? expanded = null, bool liveOnly = false)
     {
         var feed = SessionTab.Feed.Value.Snapshot;
         var parents = ParentTabs();
@@ -381,6 +382,7 @@ public sealed class Sidebar
         var sessions = new List<OrgSession>();
         foreach (var t in _tabs)
         {
+            if (liveOnly && (t.Exited || t.HandedOff || t.IsReplay)) continue;
             JsonObject? s = null;
             if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
             var nick = t.DisplayTitle;
@@ -393,7 +395,7 @@ public sealed class Sidebar
                 s?["cache_left_min"] is null ? -1 : Math.Max(0, (int)SidebarItem.Num(s, "cache_left_min") - age),
                 SidebarItem.Num(cost, "total"), SidebarItem.Num(cost, "usd")));
         }
-        var parked = Parked.Select(c => new OrgParked(c.Project, c.Topic, c.Cwd, c.AgeMin)).ToList();
+        var parked = liveOnly ? new List<OrgParked>() : Parked.Select(c => new OrgParked(c.Project, c.Topic, c.Cwd, c.AgeMin)).ToList();
         var totals = new OrgTotals(SidebarItem.Num(feed?.Overall, "spend_day"), SidebarItem.Num(feed?.Constants, "day_cap"),
             SidebarItem.Num(feed?.Overall, "spend_7d"));
         var cfg = ManagerConfig.Load(ManagerConfig.DefaultPath);

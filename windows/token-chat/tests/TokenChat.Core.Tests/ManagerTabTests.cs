@@ -64,6 +64,15 @@ public class ManagerTabTests
     [InlineData(null, false)]
     public void Cwd_match_ignores_case_and_slashes(string? cwd, bool expected) => Assert.Equal(expected, ManagerTab.IsManager(Cfg, cwd));
 
+    [Theory]
+    [InlineData(@"C:\Work\ManagerInstance", null, true)]
+    [InlineData(@"C:\Work\ManagerInstance", "manager", true)]
+    [InlineData(@"C:\Work\ManagerInstance", "Manager", true)]
+    [InlineData(@"C:\Work\ManagerInstance", "atlas-docs", false)]
+    [InlineData(@"C:\Other", null, false)]
+    public void A_worker_unparked_in_the_folder_is_not_the_manager(string cwd, string? topic, bool expected) =>
+        Assert.Equal(expected, ManagerTab.IsCandidate(Cfg, cwd, topic));
+
     [Fact]
     public void Opens_only_when_absent_and_not_closed_by_the_user()
     {

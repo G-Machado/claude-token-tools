@@ -245,6 +245,24 @@ public static class OrgModel
     static string Name(string cwd) => cwd.Length == 0 ? "?" : Path.GetFileName(Path.TrimEndingDirectorySeparator(cwd.Replace('/', '\\'))) is { Length: > 0 } n ? n : cwd;
 
     /// <summary>"ctx 84k · cache 41m · 0.65M": what is known, nothing else.</summary>
+    /// <summary>The minimal card's one status line (the desktop organogram beside the docked manager): what picking the
+    /// tab needs, in plain words. A project says what waits in it, else how many tabs are open.</summary>
+    public static string Brief(OrgNode n) => n.Kind switch
+    {
+        OrgKind.Session => n.Status switch
+        {
+            OrgStatus.Waiting => "needs you",
+            OrgStatus.Asking => "asking its master",
+            OrgStatus.Running => "working",
+            OrgStatus.Done => "done",
+            OrgStatus.Exited => "closed",
+            _ => "idle",
+        },
+        OrgKind.Project => n.WaitsBelow ? "needs you"
+            : All(n).Count(k => k.Kind == OrgKind.Session) is var c and > 0 ? (c == 1 ? "1 tab" : $"{c} tabs") : "",
+        _ => n.Sub,
+    };
+
     public static string Line(OrgSession s)
     {
         var parts = new List<string>();

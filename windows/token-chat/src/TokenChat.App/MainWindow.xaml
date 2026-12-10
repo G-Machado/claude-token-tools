@@ -51,7 +51,24 @@
             <!-- a Unity session's Editor: scene image, hierarchy, inspector (the row's glyph) -->
             <local:EditorView x:Name="Editor" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
             <!-- the sidebar's organogram row: projects, masters, delegates and the manager on one page -->
-            <local:OrgView x:Name="Org" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
+            <!-- with the one manager docked on its right, the larger share (65/35): a card click focuses that chat on the card -->
+            <Grid x:Name="OrgPage" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="35*" MinWidth="260"/>
+                    <ColumnDefinition Width="Auto"/>
+                    <ColumnDefinition x:Name="ManagerColumn" Width="65*" MinWidth="300"/>
+                </Grid.ColumnDefinitions>
+                <local:OrgView x:Name="Org"/>
+                <GridSplitter x:Name="ManagerSplit" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
+                              Background="{StaticResource Line}" BorderThickness="2,0" BorderBrush="Transparent"/>
+                <ContentControl x:Name="ManagerChat" Grid.Column="2" Focusable="False">
+                    <ContentControl.ContentTemplate>
+                        <DataTemplate>
+                            <local:SessionView/>
+                        </DataTemplate>
+                    </ContentControl.ContentTemplate>
+                </ContentControl>
+            </Grid>
             <!-- the sidebar's history row: past sessions, each opened read-only in a tab -->
             <local:HistoryView x:Name="History" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
 

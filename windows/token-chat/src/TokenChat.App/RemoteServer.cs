@@ -338,7 +338,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 return;
             // a comment on an organogram card, by its key: a note in the manager's inbox, as the desktop's box writes
             case "comment" when Side is { } side && (string?)op["key"] is { } key && ((string?)op["text"])?.Trim() is { Length: > 0 } text:
-                var card = side.Org().Tree is var tree && tree.Manager is { } m && m.Key == key ? m
+                var card = side.Org(liveOnly: true).Tree is var tree && tree.Manager is { } m && m.Key == key ? m
                     : tree.Projects.SelectMany(OrgModel.All).FirstOrDefault(n => n.CanComment && string.Equals(n.Key, key, StringComparison.OrdinalIgnoreCase));
                 var ok = card is not null && side.Comment(card, text);
                 c.Send(new JsonObject { ["type"] = "commented", ["key"] = key, ["ok"] = ok,
@@ -470,7 +470,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     void PushOrg(Client c)
     {
         if (Side is null || c.Org is null) return;
-        var (tree, tabs) = Side.Org(c.Org);
+        var (tree, tabs) = Side.Org(c.Org, liveOnly: true); // the phone shows live tabs only, as the desktop does
         JsonObject Node(OrgNode n) => new()
         {
             ["key"] = n.Key, ["kind"] = n.Kind.ToString().ToLowerInvariant(), ["title"] = n.Title, ["sub"] = n.Sub,
