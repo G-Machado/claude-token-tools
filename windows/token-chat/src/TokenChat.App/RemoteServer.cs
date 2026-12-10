@@ -335,6 +335,12 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 return;
             case "org-close":
                 (c.Org, c.LastOrg) = (null, null);
+                c.Peek.Clear();
+                return;
+            // a tap on a session card: its queued board tasks shown under it, or hidden again
+            case "org-queue" when (string?)op["key"] is { Length: > 0 } peek:
+                if (!c.Peek.Remove(peek)) c.Peek.Add(peek);
+                if (c.Org is not null) PushOrg(c);
                 return;
             // a comment on an organogram card, by its key: a note in the manager's inbox, as the desktop's box writes
             case "comment" when Side is { } side && (string?)op["key"] is { } key && ((string?)op["text"])?.Trim() is { Length: > 0 } text:
@@ -470,7 +476,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     void PushOrg(Client c)
     {
         if (Side is null || c.Org is null) return;
-        var (tree, tabs) = Side.Org(c.Org, liveOnly: true); // the phone shows live tabs only, as the desktop does
+        var (tree, tabs) = Side.Org(c.Org, liveOnly: true, queued: c.Peek); // the phone shows live tabs only, as the desktop does
         JsonObject Node(OrgNode n) => new()
         {
             ["key"] = n.Key, ["kind"] = n.Kind.ToString().ToLowerInvariant(), ["title"] = n.Title, ["sub"] = n.Sub,
@@ -478,7 +484,8 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             ["dim"] = n.Dim, ["depth"] = n.Depth, ["canComment"] = n.CanComment, ["read"] = n.ReadComments.Count,
             ["expanded"] = c.Org.Contains(n.Key), ["waits"] = n.WaitsBelow,
             ["tab"] = n.Session is { } s && tabs.TryGetValue(s.Sid, out var t) ? TabId(t) : null,
-            ["at"] = n.Comment?.At.ToString("HH:mm"), ["text"] = n.Comment?.Text,
+            ["at"] = n.Comment?.At.ToString("HH:mm"), ["text"] = n.Comment?.Text, ["state"] = n.Task?.State,
+            ["queued"] = c.Peek.Contains(n.Key),
             ["children"] = new JsonArray([.. n.Children.Select(k => (JsonNode)Node(k))]),
         };
         var msg = new JsonObject
@@ -698,6 +705,8 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         /// <summary>Non-null while the app shows the organogram: the card keys whose read comments it has open.</summary>
         public HashSet<string>? Org { get; set; }
         public string? LastOrg { get; set; }
+        /// <summary>Session cards whose queued board tasks the app shows under them.</summary>
+        public HashSet<string> Peek { get; } = new(StringComparer.OrdinalIgnoreCase);
 
         /// <summary>The Editor this page shows, if any; it watches the link while open.</summary>
         public UnityEditorLink? Editor { get; private set; }

@@ -338,6 +338,13 @@ public partial class MainWindow : Window
     {
         if (r.Poke is { } poke)
             return _tabs.FirstOrDefault(t => t.SessionId == poke.SessionId) is { } tab ? tab.PokeMark(poke.Text) : "no-tab";
+        if (r.Close is { } close)
+        {
+            // every tab on that id (a handed-off tab keeps its row), so none of them comes back on a restart
+            if (close.Match(_tabs.Select(t => t.SessionId), out var ambiguous) is not { } closeSid) return ambiguous ? "ambiguous" : "no-tab";
+            foreach (var t in _tabs.Where(t => string.Equals(t.SessionId, closeSid, StringComparison.OrdinalIgnoreCase)).ToList()) CloseSession(t);
+            return "closed";
+        }
         if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
         Activate();
         if (r.Error is { } error)
@@ -508,7 +515,8 @@ public partial class MainWindow : Window
     RestoreManifest Snapshot(string reason)
     {
         SessionView.SaveAllDrafts();
-        var tabs = _tabs.Where(t => !t.HandedOff && !t.IsReplay && !t.IsViewOnly).ToList();
+        // an exited tab (its claude ended or was killed, e.g. by the manager's close_session.py) is not brought back
+        var tabs = _tabs.Where(t => !t.HandedOff && !t.IsReplay && !t.IsViewOnly && !t.Exited).ToList();
         return new RestoreManifest(DateTimeOffset.Now,
             tabs.Select(t => new RestoreTab(t.Options.WorkingDirectory, t.SessionId, t.Options.Profile == Profile.Lite,
                 t.CurrentModel, t.CurrentEffort, t.CurrentMode, string.IsNullOrWhiteSpace(t.Draft) ? null : t.Draft,

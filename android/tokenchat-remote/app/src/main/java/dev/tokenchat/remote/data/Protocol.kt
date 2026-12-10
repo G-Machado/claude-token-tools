@@ -202,18 +202,22 @@ data class PastItem(
     fun matches(q: String): Boolean = q.isBlank() || title.contains(q, true) || project.contains(q, true) || sid.startsWith(q.trim(), true)
 }
 
-/** One organogram card (TokenChat.Core OrgNode): kind manager | project | session | parked | more | comment.
- *  [read] counts the comments the manager has read; [expanded] = those are shown as comment children. */
+/** One organogram card (TokenChat.Core OrgNode): kind manager | project | session | parked | more | comment | task.
+ *  [read] counts the comments the manager has read; [expanded] = those are shown as comment children.
+ *  [queued] = a session card whose queued board tasks are shown as task children; [state] = a task's board state
+ *  (ready | blocked | plan_review), null on its "n more" / "nothing queued" row. */
 data class OrgNode(
     val key: String, val kind: String, val title: String, val sub: String, val status: String, val accent: String,
     val dim: Boolean, val depth: Int, val canComment: Boolean, val read: Int, val expanded: Boolean, val waits: Boolean,
     val tab: Int?, val at: String?, val text: String?, val children: List<OrgNode>,
+    val state: String? = null, val queued: Boolean = false,
 ) {
     companion object {
         fun parse(o: JsonObject): OrgNode = OrgNode(
             o.str("key") ?: "", o.str("kind") ?: "", o.str("title") ?: "", o.str("sub") ?: "", o.str("status") ?: "idle",
             o.str("accent") ?: "none", o.bool("dim"), o.int("depth") ?: 0, o.bool("canComment"), o.int("read") ?: 0,
             o.bool("expanded"), o.bool("waits"), o.int("tab"), o.str("at"), o.str("text"), o.objs("children").map(::parse),
+            o.str("state"), o.bool("queued"),
         )
     }
 }
@@ -341,6 +345,8 @@ object Ops {
      *  keys whose read comments to list. */
     fun org(expanded: Set<String>) = op("org") { put("expanded", kotlinx.serialization.json.JsonArray(expanded.map { JsonPrimitive(it) })) }
     fun orgClose() = op("org-close")
+    /** Shows or hides a session card's queued board tasks. */
+    fun orgQueue(key: String) = op("org-queue") { put("key", key) }
     /** A comment on organogram card [key]: a note in the manager's inbox. */
     fun comment(key: String, text: String) = op("comment") { put("key", key); put("text", text) }
     /** Switch the PC to plan account [n] (one the usage list shows as not active). */

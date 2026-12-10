@@ -139,7 +139,8 @@ class Store(private val connection: Connection, scope: CoroutineScope) {
         orgExpanded = if (key in e) e - key else e + key
         connection.send(Ops.org(orgExpanded!!))
     }
-    fun comment(key: String, text: String) = connection.send(Ops.comment(key, text))
+    /** Shows or hides session card [key]'s queued board tasks under it. */
+    fun toggleQueue(key: String) = connection.send(Ops.orgQueue(key))
     fun swap(n: String) = connection.send(Ops.swap(n))
     fun newSession(dir: String, prompt: String, model: String?, effort: String?) =
         connection.send(Ops.new(dir, prompt, model, effort))

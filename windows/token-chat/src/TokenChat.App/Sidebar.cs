@@ -384,7 +384,8 @@ public sealed class Sidebar
         var sessions = new List<OrgSession>();
         foreach (var t in _tabs)
         {
-            if (liveOnly && (t.Exited || t.HandedOff || t.IsReplay)) continue;
+            // every organogram shows open tabs only; liveOnly also leaves out the parked strands
+            if (t.Exited || t.HandedOff || t.IsReplay) continue;
             JsonObject? s = null;
             if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
             var nick = t.DisplayTitle;

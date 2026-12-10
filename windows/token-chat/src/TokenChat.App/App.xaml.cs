@@ -28,7 +28,7 @@ public partial class App : Application
             return;
         }
         // an update or restart that never relaunched (or died before reopening) still brings its tabs back, once
-        if (first && request is { Directory: null, Preview: null, Restore: null, Poke: null }
+        if (first && request is { Directory: null, Preview: null, Restore: null, Poke: null, Close: null }
             && RestoreManifest.Pending(RestoreManifest.DefaultPath, DateTimeOffset.Now) is { } pending)
             request = request with { Restore = pending };
         DispatcherUnhandledException += OnUnhandled;

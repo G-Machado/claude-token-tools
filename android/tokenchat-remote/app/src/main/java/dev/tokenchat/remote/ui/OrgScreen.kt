@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
@@ -103,7 +104,8 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
         }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(lines, key = { it.node.key }) { l ->
-                OrgCard(l.node, l.indent, c, onOpen = l.node.tab?.let { t -> { onOpen(t) } }, onRead = { store.toggleRead(l.node.key) })
+                OrgCard(l.node, l.indent, c, onOpen = l.node.tab?.let { t -> { onOpen(t) } }, onRead = { store.toggleRead(l.node.key) },
+                    onQueue = { store.toggleQueue(l.node.key) })
             }
             if (chips.isNotEmpty()) {
                 item(key = "chips-label") {
@@ -111,7 +113,7 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                         fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp))
                 }
                 items(chips, key = { it.key }) { p ->
-                    OrgCard(p, 0, c, onOpen = null, onRead = { store.toggleRead(p.key) })
+                    OrgCard(p, 0, c, onOpen = null, onRead = { store.toggleRead(p.key) }, onQueue = {})
                 }
             }
         }
@@ -123,14 +125,17 @@ private fun dotOf(c: TokenColors, status: String): Color = when (status) {
 }
 
 @Composable
-private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit)?, onRead: () -> Unit) {
+private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit)?, onRead: () -> Unit, onQueue: () -> Unit) {
+    if (n.kind == "task") return TaskRow(n, indent, c)
+    // a tap on a session card shows or hides its queued tasks; the open button opens its chat
+    val peek = n.kind == "session"
     val flat = n.kind == "parked" || n.kind == "more"
     val chip = n.kind == "project" && n.dim
     val shape = RoundedCornerShape(if (flat) 4.dp else 8.dp)
     var m = Modifier.padding(start = (indent * 14).dp).fillMaxWidth()
         .background(if (flat) c.inset else if (n.kind == "session" || n.kind == "comment") c.card else c.track, shape)
     if (!flat) m = m.border(1.dp, if (n.accent == "yellow") c.yellow else c.line, shape)
-    if (onOpen != null) m = m.clickable(onClick = onOpen)
+    if (peek) m = m.clickable(onClick = onQueue) else if (onOpen != null) m = m.clickable(onClick = onOpen)
     Row(m.height(IntrinsicSize.Min).padding(start = if (flat) 10.dp else 8.dp, end = 4.dp, top = if (flat) 4.dp else 6.dp, bottom = if (flat) 4.dp else 6.dp),
         verticalAlignment = Alignment.CenterVertically) {
         if (!flat) {
@@ -158,6 +163,22 @@ private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit
                 Spacer(Modifier.width(2.dp))
                 Text("${n.read}", fontSize = 12.sp, color = c.green.copy(alpha = if (n.expanded) 1f else .75f))
             }
-        if (!flat && !chip) Spacer(Modifier.width(8.dp))
+        if (peek && onOpen != null)
+            IconButton(onClick = onOpen, modifier = Modifier.size(36.dp)) {
+                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open ${n.title}", tint = c.dim, modifier = Modifier.size(18.dp))
+            }
+        else if (!flat && !chip) Spacer(Modifier.width(8.dp))
+    }
+}
+
+/** A queued board task under its session card: status dot and plain title; "n more" / "nothing queued" is faint text. */
+@Composable
+private fun TaskRow(n: OrgNode, indent: Int, c: TokenColors) {
+    Row(Modifier.padding(start = (indent * 14 + 10).dp, end = 8.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+        n.state?.let { s ->
+            Box(Modifier.size(6.dp).background(when (s) { "plan_review" -> c.orange; "ready" -> c.green; else -> c.faint }, CircleShape))
+            Spacer(Modifier.width(8.dp))
+        }
+        Text(n.title, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (n.state == null) c.faint else c.dim)
     }
 }
