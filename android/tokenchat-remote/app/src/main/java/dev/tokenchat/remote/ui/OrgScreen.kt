@@ -249,7 +249,7 @@ private fun TaskList(org: dev.tokenchat.remote.data.Msg.Org, modifier: Modifier)
     }
     val open = org.tasks.count { it.state != "completed" }
     val yours = org.tasks.count { it.needs.isNotEmpty() }
-    LazyColumn(modifier, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    LazyColumn(modifier, contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item(key = "tasks-head") {
             Text("Tasks · $open open · ${org.tasks.size - open} done today" + (if (yours > 0) " · $yours need you" else ""),
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
