@@ -18,7 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
+import androidx.compose.ui.text.TextLinkStyles
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontStyle
@@ -57,11 +61,26 @@ private fun blocks(md: String): List<Block> {
     return out
 }
 
-/** `**bold**`, `*italic*`, `` `code` `` within a line. */
-fun inline(s: String, codeBg: androidx.compose.ui.graphics.Color): AnnotatedString = buildAnnotatedString {
+/** `**bold**`, `*italic*`, `` `code` `` within a line. With [chip], a file path (bare or alone in backticks) shows as
+ *  a short "name:line" chip that wraps like a word (no sideways scroll); a tap hands [chip] the full path. */
+fun inline(s: String, codeBg: androidx.compose.ui.graphics.Color, chip: ((String) -> Unit)? = null): AnnotatedString = buildAnnotatedString {
+    val hits = if (chip == null) emptyMap() else PathChips.find(s).associateBy { it.start }
+    fun chipOf(h: PathChips.Hit) = withLink(LinkAnnotation.Clickable("path",
+        TextLinkStyles(SpanStyle(fontFamily = Mono, background = codeBg, fontSize = 14.sp))) { chip?.invoke(h.path) }) {
+        append("\u2009${h.label}\u2009")
+    }
     var i = 0
     while (i < s.length) {
+        val hit = hits[i]
         when {
+            hit != null -> { chipOf(hit); i += hit.length }
+            chip != null && s[i] == '`' && s.indexOf('`', i + 1) > i + 1 &&
+                PathChips.find(s.substring(i + 1, s.indexOf('`', i + 1))).singleOrNull()
+                    ?.let { it.start == 0 && it.length == s.indexOf('`', i + 1) - i - 1 } == true -> {
+                val e = s.indexOf('`', i + 1)
+                chipOf(PathChips.find(s.substring(i + 1, e)).single())
+                i = e + 1
+            }
             s.startsWith("**", i) && s.indexOf("**", i + 2) > i + 2 -> {
                 val e = s.indexOf("**", i + 2)
                 withStyle(SpanStyle(fontWeight = FontWeight.SemiBold)) { append(s.substring(i + 2, e)) }
@@ -88,6 +107,8 @@ fun inline(s: String, codeBg: androidx.compose.ui.graphics.Color): AnnotatedStri
 fun Markdown(text: String, modifier: Modifier = Modifier) {
     val c = LocalTokenColors.current
     val clip = LocalClipboardManager.current
+    val ctx = LocalContext.current
+    val chip: (String) -> Unit = { p -> clip.setText(AnnotatedString(p)); copied(ctx, p) }
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
         for (b in blocks(text)) when (b) {
             is Block.Code -> Box(
@@ -111,7 +132,7 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
                         t.startsWith("#") -> {
                             val level = t.takeWhile { it == '#' }.length
                             Text(
-                                inline(t.drop(level).trim(), c.card),
+                                inline(t.drop(level).trim(), c.card, chip),
                                 style = if (level <= 2) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
                                 color = c.text, modifier = Modifier.padding(top = 4.dp),
                             )
@@ -120,13 +141,13 @@ fun Markdown(text: String, modifier: Modifier = Modifier) {
                             val bullet = if (t[0].isDigit()) t.substringBefore(' ') else "•"
                             val indent = (l.length - t.length).coerceAtMost(8)
                             Text(bullet, color = c.faint, modifier = Modifier.padding(start = (indent * 4).dp, end = 8.dp))
-                            Text(inline(t.substringAfter(' '), c.card), style = MaterialTheme.typography.bodyLarge, color = c.text)
+                            Text(inline(t.substringAfter(' '), c.card, chip), style = MaterialTheme.typography.bodyLarge, color = c.text)
                         }
                         t.startsWith("> ") -> Text(
-                            inline(t.drop(2), c.card), style = MaterialTheme.typography.bodyLarge, color = c.dim,
+                            inline(t.drop(2), c.card, chip), style = MaterialTheme.typography.bodyLarge, color = c.dim,
                             modifier = Modifier.padding(start = 10.dp),
                         )
-                        else -> Text(inline(l, c.card), style = MaterialTheme.typography.bodyLarge, color = c.text)
+                        else -> Text(inline(l, c.card, chip), style = MaterialTheme.typography.bodyLarge, color = c.text)
                     }
                 }
             }

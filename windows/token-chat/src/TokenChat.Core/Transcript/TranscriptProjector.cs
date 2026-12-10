@@ -269,17 +269,22 @@ public sealed class TranscriptProjector
         }
         if (s is AssistantTextItem { Sections: null } r && ReplySections.Parse(r.Open?.Body ?? r.Text) is { } sections)
         {
-            if (sections.Done is { } done) Remember(done);
+            if (sections.Done is { } done) Remember(done.Items);
             r.Sections = sections;
+        }
+        if (s is AssistantTextItem { Blocks: null } t && BodyBlock.From(t.Sections?.Body ?? t.Open?.Body ?? t.Text) is { } blocks)
+        {
+            foreach (var b in blocks) Remember(b.Items);
+            t.Blocks = blocks;
         }
     }
 
     /// <summary>Puts back the ticks the user made, and keeps the ones they make next; nothing without a store.</summary>
-    void Remember(ReplySection done)
+    void Remember(IEnumerable<CheckItem> items)
     {
         if (TicksPath is not { } path) return;
         _ticks ??= TickStore.Load(path);
-        foreach (var item in done.Items)
+        foreach (var item in items)
         {
             if (_ticks.TryGetValue(item.Key, out var ticked)) item.IsChecked = ticked;
             item.PropertyChanged += (_, e) =>

@@ -68,7 +68,7 @@ fun TranscriptRow(row: RowData, actions: (RowData) -> CardActions, onTool: (RowD
     Box(modifier.alpha(if (row.renewal) 0.6f else 1f)) {
         when (row) {
             is RowData.User -> UserBubble(row)
-            is RowData.Text -> Markdown(row.text + if (row.streaming) " ▍" else "", Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
+            is RowData.Text -> Reply(row.text, row.streaming, row.id, Modifier.padding(horizontal = 16.dp, vertical = 4.dp))
             is RowData.Thinking -> ThinkingRow(row)
             is RowData.Tool -> ToolLine(row, onTool, Modifier.padding(horizontal = 16.dp))
             is RowData.Group -> GroupRow(row, actions, onTool)

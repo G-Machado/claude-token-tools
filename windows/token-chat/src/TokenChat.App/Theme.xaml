@@ -26,6 +26,7 @@
     <SolidColorBrush x:Key="BlueTint" Color="#2460A5FA"/>
     <SolidColorBrush x:Key="YellowTint" Color="#1AFACC15"/>
     <SolidColorBrush x:Key="GreenTint" Color="#244ADE80"/>
+    <SolidColorBrush x:Key="RedTint" Color="#24F87171"/>
 
     <FontFamily x:Key="Ui">Segoe UI</FontFamily>
     <FontFamily x:Key="Mono">Consolas</FontFamily>

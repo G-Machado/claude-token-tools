@@ -36,7 +36,12 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -64,24 +69,14 @@ private fun flatten(n: OrgNode, indent: Int, out: MutableList<OrgLine>) {
  *  sessions, then the parked-only projects. A tab card opens its tab; the server pushes changes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
+fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subscribe: Boolean = true) {
     val c = LocalTokenColors.current
     val store = app.store
     val org by store.org.collectAsStateWithLifecycle()
-    DisposableEffect(Unit) {
+    if (subscribe) DisposableEffect(Unit) {
         store.openOrg()
         onDispose { store.closeOrg() }
     }
-    val lines = remember(org) {
-        val out = mutableListOf<OrgLine>()
-        org?.let { o ->
-            o.manager?.let { flatten(it, 0, out) }
-            o.projects.filter { !it.dim }.forEach { flatten(it, 0, out) }
-        }
-        // two PC tabs on one session id would be two lines with one key: LazyColumn throws on that
-        out.distinctBy { it.node.key }
-    }
-    val chips = org?.projects.orEmpty().filter { it.dim }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -91,7 +86,7 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                 navigationIcon = { IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = c.dim) } },
                 title = {
                     Column {
-                        Text("Organogram", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
+                        Text("Manager", fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
                         org?.header?.takeIf { it.isNotEmpty() }?.let { Text(it, fontSize = 12.sp, color = c.dim) }
                     }
                 },
@@ -102,7 +97,59 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
             Box(Modifier.padding(pad).fillMaxSize(), contentAlignment = Alignment.Center) { Text("Loading…", color = c.faint) }
             return@Scaffold
         }
-        LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        OrgList(app, org!!, onOpen, Modifier.padding(pad).fillMaxSize())
+    }
+}
+
+/** The one Manager section: the organogram on top, folding to a one-line bar, and the manager's chat under it. With
+ *  no manager tab open it is the organogram alone. The org feed is held open here for both. */
+@Composable
+fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
+    val store = app.store
+    val org by store.org.collectAsStateWithLifecycle()
+    DisposableEffect(Unit) {
+        store.openOrg()
+        onDispose { store.closeOrg() }
+    }
+    val tab = org?.manager?.tab
+    if (tab == null) return OrgScreen(app, onBack, onOpen, subscribe = false)
+    ChatScreen(app, tab, onBack = onBack, title = "Manager", header = { org?.let { OrgPanel(app, it, onOpen) } })
+}
+
+/** The organogram over the manager chat: at most 35% of the screen, hidden behind its bar on a tap. */
+@Composable
+private fun OrgPanel(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, onOpen: (Int) -> Unit) {
+    val c = LocalTokenColors.current
+    var shown by rememberSaveable { mutableStateOf(true) }
+    val max = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
+    Column(Modifier.fillMaxWidth().background(c.inset)) {
+        Row(Modifier.fillMaxWidth().clickable { shown = !shown }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("Organogram", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.dim)
+            Spacer(Modifier.width(8.dp))
+            Text(org.header, fontSize = 12.sp, color = c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            Text(if (shown) "hide ▴" else "show ▾", fontSize = 12.sp, color = c.blue)
+        }
+        if (shown) OrgList(app, org, onOpen, Modifier.fillMaxWidth().heightIn(max = max))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
+    }
+}
+
+/** Cards depth-first: the manager, each open project with its sessions, then the parked-only projects. A session
+ *  card's tap shows its queued tasks; its open button opens the tab. */
+@Composable
+private fun OrgList(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, onOpen: (Int) -> Unit, modifier: Modifier) {
+    val c = LocalTokenColors.current
+    val store = app.store
+    val lines = remember(org) {
+        val out = mutableListOf<OrgLine>()
+        org.manager?.let { flatten(it, 0, out) }
+        org.projects.filter { !it.dim }.forEach { flatten(it, 0, out) }
+        // two PC tabs on one session id would be two lines with one key: LazyColumn throws on that
+        out.distinctBy { it.node.key }
+    }
+    val chips = org.projects.filter { it.dim }
+    run {
+        LazyColumn(modifier, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(lines, key = { it.node.key }) { l ->
                 OrgCard(l.node, l.indent, c, onOpen = l.node.tab?.let { t -> { onOpen(t) } }, onRead = { store.toggleRead(l.node.key) },
                     onQueue = { store.toggleQueue(l.node.key) })

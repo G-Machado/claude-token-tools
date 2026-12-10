@@ -90,7 +90,8 @@ import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shared? = null, onIncomingUsed: () -> Unit = {}, onSwitch: (Int) -> Unit = {}) {
+fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shared? = null, onIncomingUsed: () -> Unit = {}, onSwitch: (Int) -> Unit = {},
+    title: String? = null, header: (@Composable () -> Unit)? = null) {
     val c = LocalTokenColors.current
     val store = app.store
     LaunchedEffect(tabId) { store.select(tabId) }
@@ -142,6 +143,14 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
     val unseen = (rows.size - seen).coerceAtLeast(0)
     LaunchedEffect(rows.lastOrNull()) { if (atBottom && rows.isNotEmpty()) list.scrollToItem(0) }
 
+    // a reply chip sends its word to the tab the item names (its title in the text), else to this chat
+    val reply: (String, String) -> Unit = { item, word ->
+        val to = tabs.firstOrNull { t -> t.id != tabId && !t.readOnly && t.title.length >= 4 && item.contains(t.title, ignoreCase = true) }
+        store.send(to?.id ?: tabId, word)
+        haptics.tick()
+        Toast.makeText(ctx, "Sent \"$word\" to ${to?.title ?: "this chat"}", Toast.LENGTH_SHORT).show()
+    }
+    androidx.compose.runtime.CompositionLocalProvider(dev.tokenchat.remote.ui.components.LocalReply provides reply) {
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -155,7 +164,7 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
                         Spacer(Modifier.width(10.dp))
                         Column(Modifier.weight(1f)) {
                             var full by remember { mutableStateOf(false) }
-                            Text(tab?.title ?: "session", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = if (full) 4 else 1,
+                            Text(title ?: tab?.title ?: "session", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, maxLines = if (full) 4 else 1,
                                 overflow = TextOverflow.Ellipsis, modifier = Modifier.clickable { full = !full })
                             val sub = listOfNotNull(
                                 tab?.let { if (it.waiting) "waiting" else if (it.working) "running" else it.state },
@@ -176,6 +185,7 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
             dev.tokenchat.remote.ui.components.ConnectionHint(app, conn)
+            header?.invoke()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
                     item(key = "pad") { Spacer(Modifier.height(8.dp)) }
@@ -212,6 +222,7 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
                 onStop = { haptics.reject(); store.stop(tabId) },
             )
         }
+    }
     }
     sheet?.let { t -> ToolSheet(t) { sheet = null } }
 }

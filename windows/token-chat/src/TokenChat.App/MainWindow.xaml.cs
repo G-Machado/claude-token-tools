@@ -81,6 +81,7 @@ public partial class MainWindow : Window
         Side.NewSession += ShowStart;
         Side.ShowAnalytics += ShowAnalytics;
         Side.ShowOrg += ShowOrg;
+        SessionView.TabNamedIn = text => _tabs.FirstOrDefault(t => t.DisplayTitle.Length >= 4 && text.Contains(t.DisplayTitle, StringComparison.OrdinalIgnoreCase));
         Side.ShowHistory += ShowHistory;
         History.Open += OpenPast;
         SessionTab.ResumeAsNew += ResumePast;
@@ -255,6 +256,8 @@ public partial class MainWindow : Window
     }
 
     /// <summary>The organogram row: like analytics, no session row stays selected.</summary>
+    void OnManagerPill(object sender, RoutedEventArgs e) => ShowOrg();
+
     void ShowOrg()
     {
         Side.OrgRow.IsChecked = true;

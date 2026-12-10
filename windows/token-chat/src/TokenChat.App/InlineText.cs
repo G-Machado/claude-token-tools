@@ -33,5 +33,6 @@ public static class InlineText
             }
             code = !code;
         }
+        ReplyShape.Chips(block);
     }
 }

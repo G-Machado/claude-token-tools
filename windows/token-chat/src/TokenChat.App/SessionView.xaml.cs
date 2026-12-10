@@ -473,6 +473,19 @@ public partial class SessionView : UserControl
         _ = tab.SendAsync(reply);
     }
 
+    /// <summary>Finds an open tab whose title a You do item names; set by the window that holds the tabs.</summary>
+    public static Func<string, SessionTab?>? TabNamedIn { get; set; }
+
+    /// <summary>A reply chip under a You do item: sends its word to the tab the item names, else to this one, and ticks it.</summary>
+    void OnReplyChip(object sender, RoutedEventArgs e)
+    {
+        if ((sender as FrameworkElement)?.Tag is not string word || Owner<CheckItem>(sender) is not { } item) return;
+        var to = TabNamedIn?.Invoke(item.Text) is { } named && named != Tab ? named : Tab;
+        if (to is not { IsReady: true }) return;
+        _ = to.SendAsync(word);
+        item.IsChecked = true;
+    }
+
     /// <summary>The nearest data context of type T above a control in a nested template: the card a button sits in.</summary>
     static T? Owner<T>(object sender) where T : class
     {

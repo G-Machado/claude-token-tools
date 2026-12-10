@@ -31,6 +31,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
@@ -160,13 +165,22 @@ fun SessionsScreen(app: TokenChatApp, onOpen: (Int) -> Unit, onNew: () -> Unit, 
                         IconButton(onClick = { menu = true }) { Icon(Icons.Filled.MoreVert, contentDescription = "More options", tint = c.dim) }
                         DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
                             DropdownMenuItem(text = { Text("Reconnect now") }, onClick = { menu = false; app.connection.retryNow() })
-                            DropdownMenuItem(text = { Text("Organogram") }, onClick = { menu = false; onOrg() })
-                            DropdownMenuItem(text = { Text("History") }, onClick = { menu = false; onHistory() })
                             DropdownMenuItem(text = { Text("Settings") }, onClick = { menu = false; onSettings() })
                         }
                     }
                 },
             )
+        },
+        // the dedicated buttons: Manager is the organogram and the manager chat as one section
+        bottomBar = {
+            NavigationBar(containerColor = c.card) {
+                NavigationBarItem(selected = true, onClick = {}, label = { Text("Sessions") },
+                    icon = { Icon(Icons.Filled.Home, contentDescription = null) })
+                NavigationBarItem(selected = false, onClick = onOrg, label = { Text("Manager") },
+                    icon = { Icon(Icons.Filled.AccountCircle, contentDescription = null) })
+                NavigationBarItem(selected = false, onClick = onHistory, label = { Text("History") },
+                    icon = { Icon(Icons.Filled.DateRange, contentDescription = null) })
+            }
         },
         floatingActionButton = {
             ExtendedFloatingActionButton(

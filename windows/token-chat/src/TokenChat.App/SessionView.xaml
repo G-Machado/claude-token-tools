@@ -67,6 +67,99 @@
             </Border>
         </DataTemplate>
 
+        <!-- One body section: a rounded card on its colour's tint with a 3px edge (You do amber, Ticker blue, Done green,
+             warnings red); a neutral section is plain markdown. You do items are ticks, their action words reply chips. -->
+        <DataTemplate DataType="{x:Type t:BodyBlock}">
+            <Border x:Name="Card" CornerRadius="8" Margin="0,3,0,5" BorderThickness="3,0,0,0" BorderBrush="Transparent" Background="Transparent">
+                <StackPanel x:Name="Inner">
+                    <TextBlock x:Name="Head" Text="{Binding Title, Mode=OneTime}" FontSize="13" FontWeight="SemiBold" Margin="0,0,0,3"
+                               Foreground="{StaticResource Text}"/>
+                    <md:MarkdownScrollViewer x:Name="Body" Markdown="{Binding Markdown, Mode=OneTime}" MarkdownStyle="{StaticResource Markdown}"
+                                             local:ReplyShape.Paths="True"
+                                             VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
+                    <ItemsControl x:Name="Todo" ItemsSource="{Binding Items, Mode=OneTime}" Focusable="False" Visibility="Collapsed">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type t:CheckItem}">
+                                <StackPanel Margin="0,1,0,3">
+                                    <CheckBox Style="{StaticResource Tick}" IsChecked="{Binding IsChecked}">
+                                        <TextBlock local:InlineText.Markdown="{Binding Text, Mode=OneTime}" TextWrapping="Wrap"/>
+                                    </CheckBox>
+                                    <ItemsControl x:Name="Chips" ItemsSource="{Binding Actions, Mode=OneTime}" Margin="22,3,0,0" Focusable="False">
+                                        <ItemsControl.ItemsPanel><ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate></ItemsControl.ItemsPanel>
+                                        <ItemsControl.ItemTemplate>
+                                            <DataTemplate>
+                                                <Button Content="{Binding}" Tag="{Binding}" Click="OnReplyChip" Cursor="Hand" Margin="0,0,6,0"
+                                                        ToolTip="send this word (to the tab the item names, else this one)">
+                                                    <Button.Template>
+                                                        <ControlTemplate TargetType="Button">
+                                                            <Border x:Name="B" Background="{StaticResource Sel}" CornerRadius="10" Padding="10,2,10,3">
+                                                                <ContentPresenter TextElement.Foreground="{StaticResource Text}" TextElement.FontSize="12"/>
+                                                            </Border>
+                                                            <ControlTemplate.Triggers>
+                                                                <Trigger Property="IsMouseOver" Value="True"><Setter TargetName="B" Property="Background" Value="{StaticResource BlueTint}"/></Trigger>
+                                                            </ControlTemplate.Triggers>
+                                                        </ControlTemplate>
+                                                    </Button.Template>
+                                                </Button>
+                                            </DataTemplate>
+                                        </ItemsControl.ItemTemplate>
+                                    </ItemsControl>
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding HasTitle, Mode=OneTime}" Value="False"><Setter TargetName="Head" Property="Visibility" Value="Collapsed"/></DataTrigger>
+                <DataTrigger Binding="{Binding HasItems, Mode=OneTime}" Value="True">
+                    <Setter TargetName="Body" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Todo" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="YouDo">
+                    <Setter TargetName="Card" Property="Background" Value="{StaticResource YellowTint}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Yellow}"/>
+                    <Setter TargetName="Head" Property="Foreground" Value="{StaticResource Yellow}"/>
+                    <Setter TargetName="Inner" Property="Margin" Value="10,7,10,6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="Ticker">
+                    <Setter TargetName="Card" Property="Background" Value="{StaticResource BlueTint}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Blue}"/>
+                    <Setter TargetName="Head" Property="Foreground" Value="{StaticResource Blue}"/>
+                    <Setter TargetName="Inner" Property="Margin" Value="10,7,10,6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="Done">
+                    <Setter TargetName="Card" Property="Background" Value="{StaticResource GreenTint}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Green}"/>
+                    <Setter TargetName="Head" Property="Foreground" Value="{StaticResource Green}"/>
+                    <Setter TargetName="Inner" Property="Margin" Value="10,7,10,6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="Warn">
+                    <Setter TargetName="Card" Property="Background" Value="{StaticResource RedTint}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Red}"/>
+                    <Setter TargetName="Head" Property="Foreground" Value="{StaticResource Red}"/>
+                    <Setter TargetName="Inner" Property="Margin" Value="10,7,10,6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Kind, Mode=OneTime}" Value="Basis">
+                    <Setter TargetName="Card" Property="Background" Value="{StaticResource Card}"/>
+                    <Setter TargetName="Card" Property="BorderBrush" Value="{StaticResource Faint}"/>
+                    <Setter TargetName="Head" Property="Foreground" Value="{StaticResource Dim}"/>
+                    <Setter TargetName="Inner" Property="Margin" Value="10,7,10,6"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding IsYouDo, Mode=OneTime}" Value="False">
+                    <Setter TargetName="Todo" Property="ItemTemplate">
+                        <Setter.Value>
+                            <DataTemplate DataType="{x:Type t:CheckItem}">
+                                <CheckBox Style="{StaticResource Tick}" IsChecked="{Binding IsChecked}">
+                                    <TextBlock local:InlineText.Markdown="{Binding Text, Mode=OneTime}" TextWrapping="Wrap"/>
+                                </CheckBox>
+                            </DataTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+
         <!-- A reply's Done and Basis, cut from its markdown into folds under it: a header with its count ("3/4" ticked,
              "3 refs"), then Done's checkboxes or Basis's list. Done lands open, Basis folded. -->
         <DataTemplate DataType="{x:Type t:ReplySection}">
@@ -91,6 +184,7 @@
                             </ItemsControl.ItemTemplate>
                         </ItemsControl>
                         <md:MarkdownScrollViewer x:Name="Refs" Markdown="{Binding Markdown, Mode=OneTime}" MarkdownStyle="{StaticResource Markdown}"
+                                                 local:ReplyShape.Paths="True"
                                                  VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
                     </StackPanel>
                 </local:Reveal>
@@ -115,8 +209,19 @@
         <DataTemplate DataType="{x:Type t:AssistantTextItem}">
             <StackPanel>
                 <md:MarkdownScrollViewer Markdown="{Binding Body}" MarkdownStyle="{StaticResource Markdown}" Margin="0,4,0,2"
-                                         MaxWidth="760" HorizontalAlignment="Left" local:ReplyShape.Enabled="True"
-                                         VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled"/>
+                                         MaxWidth="760" HorizontalAlignment="Left" local:ReplyShape.Enabled="True" local:ReplyShape.Paths="True"
+                                         VerticalScrollBarVisibility="Disabled" HorizontalScrollBarVisibility="Disabled">
+                    <md:MarkdownScrollViewer.Style>
+                        <Style TargetType="md:MarkdownScrollViewer">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Blocks}" Value="{x:Null}"><Setter Property="Visibility" Value="Visible"/></DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </md:MarkdownScrollViewer.Style>
+                </md:MarkdownScrollViewer>
+                <!-- the same body as coloured section cards once it has a You do / Ticker / Done / warning section -->
+                <ItemsControl ItemsSource="{Binding Blocks}" MaxWidth="760" HorizontalAlignment="Left" Margin="0,4,0,2" Focusable="False"/>
                 <StackPanel MaxWidth="760" HorizontalAlignment="Left">
                     <ContentControl Content="{Binding Sections.Done}" Focusable="False"/>
                     <ContentControl Content="{Binding Sections.Basis}" Focusable="False"/>

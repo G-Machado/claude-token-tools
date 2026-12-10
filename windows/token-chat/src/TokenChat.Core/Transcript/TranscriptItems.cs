@@ -73,6 +73,11 @@ public sealed class AssistantTextItem : StreamedItem
     /// <summary>The reply's Done and Basis folds; parsed once the text stops streaming, null if it has neither.</summary>
     public ReplySections? Sections { get => _sections; internal set { if (Set(ref _sections, value)) Notify(nameof(Body)); } }
 
+    /// <summary>The body as coloured section cards (You do, Ticker, warnings...); null while streaming and for a reply
+    /// with no such section, which keeps the one plain markdown view.</summary>
+    public IReadOnlyList<BodyBlock>? Blocks { get => _blocks; internal set => Set(ref _blocks, value); }
+    IReadOnlyList<BodyBlock>? _blocks;
+
     /// <summary>What the markdown shows: the reply without its ▶ lines and sections once the bar and folds have them,
     /// so each shows once, tidied for MdXaml (<see cref="ReplyText.Tidy"/>).</summary>
     public string Body => ReplyText.Tidy(_sections?.Body ?? _open?.Body ?? Text);

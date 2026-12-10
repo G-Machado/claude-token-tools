@@ -160,7 +160,7 @@
                           Template="{StaticResource PinnedRow}"/>
             <!-- the organogram: manager, projects, sessions, delegates and parked strands on one page -->
             <ToggleButton x:Name="OrgRow" Foreground="{StaticResource Text}" Click="OnOrg"
-                          ToolTip="projects, masters, delegates and the manager: live state, cost, parked, inbox" Content="organogram"
+                          ToolTip="the Manager: organogram (projects, masters, delegates: live state, cost, parked, inbox) and the manager chat" Content="Manager"
                           Template="{StaticResource PinnedRow}"/>
             <!-- past sessions: every transcript on disk, opened read-only -->
             <ToggleButton x:Name="HistoryRow" Foreground="{StaticResource Text}" Click="OnHistory"

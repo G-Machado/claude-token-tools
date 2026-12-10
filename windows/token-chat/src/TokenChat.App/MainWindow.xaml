@@ -101,6 +101,9 @@
                         </Setter>
                     </Style>
                 </StackPanel.Resources>
+                <!-- the one Manager section (organogram + manager chat) has its own button, wherever you are -->
+                <Button Content="MANAGER" Click="OnManagerPill" Style="{StaticResource CapPill}" Margin="0,0,8,0" VerticalAlignment="Center"
+                        ToolTip="the Manager: organogram and manager chat on one page"/>
                 <!-- an update to pull (Updater): a click offers it; while waiting on busy tabs, restart now or cancel -->
                 <Button x:Name="UpdatePill" Content="{Binding Pill}" ToolTip="{Binding Tip}" Click="OnUpdatePill" VerticalAlignment="Center">
                     <Button.Style>

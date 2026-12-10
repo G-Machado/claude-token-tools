@@ -44,7 +44,7 @@ fun AppRoot(
             HistoryScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
         }
         composable("org") {
-            OrgScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
+            ManagerScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
         }
         composable("settings") {
             SettingsScreen(app, onBack = { nav.popBackStack() })

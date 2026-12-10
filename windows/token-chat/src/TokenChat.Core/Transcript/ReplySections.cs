@@ -115,4 +115,6 @@ public sealed class CheckItem(string key, string text, bool isChecked) : Bindabl
     public string Key { get; } = key;
     public string Text { get; internal set; } = text;
     public bool IsChecked { get => _isChecked; set => Set(ref _isChecked, value); }
+    /// <summary>The one-tap replies a You do item offers (commit, handoff, restart, reboot).</summary>
+    public IReadOnlyList<string> Actions => ReplyBlocks.Actions(Text);
 }
