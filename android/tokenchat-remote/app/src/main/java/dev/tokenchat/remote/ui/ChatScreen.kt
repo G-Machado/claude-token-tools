@@ -5,7 +5,6 @@ import android.speech.RecognizerIntent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import dev.tokenchat.remote.ui.components.rememberHaptics
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -20,8 +19,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.WindowInsets
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -94,7 +91,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shared? = null, onIncomingUsed: () -> Unit = {}, onSwitch: (Int) -> Unit = {},
-    title: String? = null, header: (@Composable () -> Unit)? = null, bottomBar: (@Composable () -> Unit)? = null) {
+    title: String? = null) {
     val c = LocalTokenColors.current
     val store = app.store
     LaunchedEffect(tabId) { store.select(tabId) }
@@ -154,12 +151,8 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
         Toast.makeText(ctx, "Sent \"$word\" to ${to?.title ?: "this chat"}", Toast.LENGTH_SHORT).show()
     }
     androidx.compose.runtime.CompositionLocalProvider(dev.tokenchat.remote.ui.components.LocalReply provides reply) {
-    // the section bar steps aside while typing, so the composer sits on the keyboard as on a plain chat
-    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
-    val barShown = bottomBar != null && !imeOpen
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
-        bottomBar = { if (barShown) bottomBar() },
         topBar = {
           Column(Modifier.background(MaterialTheme.colorScheme.background)) {
             TopAppBar(
@@ -192,7 +185,6 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
     ) { pad ->
         Column(Modifier.padding(pad).fillMaxSize().imePadding()) {
             dev.tokenchat.remote.ui.components.ConnectionHint(app, conn)
-            header?.invoke()
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 LazyColumn(state = list, reverseLayout = true, modifier = Modifier.fillMaxSize(), verticalArrangement = Arrangement.Top) {
                     item(key = "pad") { Spacer(Modifier.height(8.dp)) }
@@ -227,7 +219,6 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
                     draft = ""; scope.launch { list.animateScrollToItem(0) }
                 },
                 onStop = { haptics.reject(); store.stop(tabId) },
-                insetBottom = !barShown,
             )
         }
     }

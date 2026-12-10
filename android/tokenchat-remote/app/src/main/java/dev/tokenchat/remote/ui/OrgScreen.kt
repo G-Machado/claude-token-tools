@@ -1,5 +1,10 @@
 package dev.tokenchat.remote.ui
 
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,6 +15,9 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.consumeWindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -26,6 +34,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -40,8 +49,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -103,37 +111,52 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subs
     }
 }
 
-/** The one Manager section: the organogram on top, folding to a one-line bar, and the manager's chat under it. With
- *  no manager tab open it is the organogram alone. The org feed is held open here for both. */
+/** The one Manager section: the organogram full screen, and the manager's chat sliding in over it from the right on
+ *  the "Manager chat" button (Back slides it out). The section bar stays under both, stepping aside while typing.
+ *  With no manager tab open it is the organogram alone. The org feed is held open here for both. */
 @Composable
 fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, onSection: (Section) -> Unit = {}) {
+    val c = LocalTokenColors.current
     val store = app.store
     val org by store.org.collectAsStateWithLifecycle()
     DisposableEffect(Unit) {
         store.openOrg()
         onDispose { store.closeOrg() }
     }
-    val tab = org?.manager?.tab
-    val bar: @Composable () -> Unit = { MainNavBar(Section.Manager, onSection) }
-    if (tab == null) return OrgScreen(app, onBack, onOpen, subscribe = false, bottomBar = bar)
-    ChatScreen(app, tab, onBack = onBack, title = "Manager", header = { org?.let { OrgPanel(app, it, onOpen) } }, bottomBar = bar)
-}
-
-/** The organogram over the manager chat: at most 35% of the screen, hidden behind its bar on a tap. */
-@Composable
-private fun OrgPanel(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, onOpen: (Int) -> Unit) {
-    val c = LocalTokenColors.current
-    var shown by rememberSaveable { mutableStateOf(true) }
-    val max = (LocalConfiguration.current.screenHeightDp * 0.35f).dp
-    Column(Modifier.fillMaxWidth().background(c.inset)) {
-        Row(Modifier.fillMaxWidth().clickable { shown = !shown }.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Organogram", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = c.dim)
-            Spacer(Modifier.width(8.dp))
-            Text(org.header, fontSize = 12.sp, color = c.faint, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(if (shown) "hide ▴" else "show ▾", fontSize = 12.sp, color = c.blue)
+    val manager = org?.manager
+    val tab = manager?.tab
+    var chat by rememberSaveable { mutableStateOf(false) }
+    val open = chat && tab != null
+    BackHandler(open) { chat = false }
+    val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { if (!imeOpen) MainNavBar(Section.Manager, onSection) },
+    ) { pad ->
+        // inner screens get the space above the bar; consuming the padding keeps their own insets from doubling it
+        Box(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
+            OrgScreen(app, onBack, onOpen, subscribe = false)
+            if (tab != null && !open) {
+                ExtendedFloatingActionButton(
+                    onClick = { chat = true },
+                    containerColor = c.card,
+                    icon = { Box(Modifier.size(10.dp).background(dotOf(c, manager.status), CircleShape)) },
+                    text = { Text("Manager chat") },
+                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
+                )
+            }
+            AnimatedVisibility(open, Modifier.fillMaxSize(),
+                enter = slideInHorizontally(tween(250)) { it }, exit = slideOutHorizontally(tween(250)) { it }) {
+                // the last tab id holds the chat while it slides out after the manager tab closed
+                var last by remember { mutableStateOf(tab) }
+                if (tab != null) last = tab
+                last?.let { t ->
+                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
+                        ChatScreen(app, t, onBack = { chat = false }, title = "Manager")
+                    }
+                }
+            }
         }
-        if (shown) OrgList(app, org, onOpen, Modifier.fillMaxWidth().heightIn(max = max))
-        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line))
     }
 }
 
