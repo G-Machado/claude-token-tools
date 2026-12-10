@@ -57,7 +57,7 @@ private enum class HistoryWait { Asking, Outdated, Done }
  *  session id. A tap opens it on the PC (its tab, else a read-only one) and jumps to that chat. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HistoryScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
+fun HistoryScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, onSection: (Section) -> Unit = {}) {
     val c = LocalTokenColors.current
     val store = app.store
     val history by store.history.collectAsStateWithLifecycle()
@@ -92,6 +92,7 @@ fun HistoryScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) 
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = { MainNavBar(Section.History, onSection) },
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),

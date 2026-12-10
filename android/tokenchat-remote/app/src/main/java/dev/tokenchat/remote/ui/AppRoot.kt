@@ -33,6 +33,14 @@ fun AppRoot(
     var sheet by remember { mutableStateOf(false) }
     // a share waits here between the picker and the chat that takes it
     var delivering by remember { mutableStateOf<Pair<Int, Shared>?>(null) }
+    // the section bar swaps sections without stacking them: Back from any section lands on Sessions
+    val section: (Section) -> Unit = { s ->
+        when (s) {
+            Section.Sessions -> nav.popBackStack("sessions", inclusive = false)
+            Section.Manager -> nav.navigate("org") { popUpTo("sessions"); launchSingleTop = true }
+            Section.History -> nav.navigate("history") { popUpTo("sessions"); launchSingleTop = true }
+        }
+    }
     NavHost(nav, startDestination = "sessions") {
         composable("sessions") {
             SessionsScreen(app, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } }, onNew = { sheet = true },
@@ -41,10 +49,10 @@ fun AppRoot(
                 onHistory = { nav.navigate("history") { launchSingleTop = true } })
         }
         composable("history") {
-            HistoryScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
+            HistoryScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } }, onSection = section)
         }
         composable("org") {
-            ManagerScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } })
+            ManagerScreen(app, onBack = { nav.popBackStack() }, onOpen = { nav.navigate("chat/$it") { launchSingleTop = true } }, onSection = section)
         }
         composable("settings") {
             SettingsScreen(app, onBack = { nav.popBackStack() })

@@ -69,7 +69,8 @@ private fun flatten(n: OrgNode, indent: Int, out: MutableList<OrgLine>) {
  *  sessions, then the parked-only projects. A tab card opens its tab; the server pushes changes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subscribe: Boolean = true) {
+fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subscribe: Boolean = true,
+    bottomBar: @Composable () -> Unit = {}) {
     val c = LocalTokenColors.current
     val store = app.store
     val org by store.org.collectAsStateWithLifecycle()
@@ -80,6 +81,7 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subs
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
+        bottomBar = bottomBar,
         topBar = {
             TopAppBar(
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
@@ -104,7 +106,7 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subs
 /** The one Manager section: the organogram on top, folding to a one-line bar, and the manager's chat under it. With
  *  no manager tab open it is the organogram alone. The org feed is held open here for both. */
 @Composable
-fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
+fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, onSection: (Section) -> Unit = {}) {
     val store = app.store
     val org by store.org.collectAsStateWithLifecycle()
     DisposableEffect(Unit) {
@@ -112,8 +114,9 @@ fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) 
         onDispose { store.closeOrg() }
     }
     val tab = org?.manager?.tab
-    if (tab == null) return OrgScreen(app, onBack, onOpen, subscribe = false)
-    ChatScreen(app, tab, onBack = onBack, title = "Manager", header = { org?.let { OrgPanel(app, it, onOpen) } })
+    val bar: @Composable () -> Unit = { MainNavBar(Section.Manager, onSection) }
+    if (tab == null) return OrgScreen(app, onBack, onOpen, subscribe = false, bottomBar = bar)
+    ChatScreen(app, tab, onBack = onBack, title = "Manager", header = { org?.let { OrgPanel(app, it, onOpen) } }, bottomBar = bar)
 }
 
 /** The organogram over the manager chat: at most 35% of the screen, hidden behind its bar on a tap. */
