@@ -18,7 +18,7 @@ public partial class TasksView : UserControl
     static readonly (string State, string Label, string Brush)[] States =
     [
         ("in_progress", "in progress", "Blue"), ("plan_review", "plan review", "Yellow"), ("ready", "ready", "Green"),
-        ("blocked", "blocked", "Orange"), ("completed", "done", "Faint"),
+        ("blocked", "blocked", "Orange"), ("completed", "done", "Dim"),
     ];
 
     /// <summary>States shown: open work by default; kept for the app's run (static, so the choice survives the pop-up closing).</summary>

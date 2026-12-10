@@ -282,7 +282,7 @@ private fun TaskList(org: dev.tokenchat.remote.data.Msg.Org, modifier: Modifier)
             FlowRow(Modifier.padding(start = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 FilterStates.forEach { (state, label) ->
                     val on = state in shown
-                    val tone = stateTone(c, state)
+                    val tone = if (state == "completed") c.dim else stateTone(c, state)
                     val n = org.tasks.count { it.state == state }
                     Text("$label $n", fontSize = 12.sp, color = if (on) tone else c.faint, style = Tnum,
                         modifier = Modifier.clip(RoundedCornerShape(50))
