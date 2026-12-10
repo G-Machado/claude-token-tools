@@ -162,4 +162,11 @@ public class ManagerTabTests
         }
         finally { File.Delete(f); }
     }
+
+    [Theory]
+    [InlineData(84.4, 42, "84k · 42m")]
+    [InlineData(0, 5, "? · 5m")]
+    [InlineData(120, -1, "120k · ?")]
+    [InlineData(0, -1, "")]
+    public void Badge_is_context_and_cache(double ctx, int cache, string expected) => Assert.Equal(expected, ManagerTab.Badge(ctx, cache));
 }

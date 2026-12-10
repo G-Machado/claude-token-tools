@@ -29,9 +29,7 @@ public partial class OrgView : UserControl
     public event Action<Checkpoint>? Unpark;
     /// <summary>"+n parked": the sidebar's parked pane has the full list.</summary>
     public event Action? ShowParked;
-    /// <summary>A card the docked manager can be asked about was clicked: focus its chat on it (OrgFocus).</summary>
-    public event Action<OrgNode>? Talk;
-    /// <summary>True while a manager is docked; else a click goes to the card's tab as before.</summary>
+    /// <summary>True while a manager is docked: the plain, live-only organogram (Minimal).</summary>
     public Func<bool>? CanTalk { get; set; }
 
     public OrgView()
@@ -63,6 +61,7 @@ public partial class OrgView : UserControl
     {
         if (_side is null) return;
         // beside the docked manager: live tabs only, no manager card (its chat is right there), no legend or totals
+        DrawTasks();
         var minimal = Minimal;
         var (tree, tabs) = _side.Org(_expanded, liveOnly: minimal, queued: _peek);
         if (minimal) tree = tree with { Manager = null };
@@ -107,6 +106,68 @@ public partial class OrgView : UserControl
         }
     }
 
+    static readonly string[] TaskHeads = ["project", "task", "status", "owner", "updated", "blocked by", "needs you"];
+
+    /// <summary>The board's task table above the organogram: open tasks of every project, today's finished ones
+    /// (BoardQueue.Board, read at most every 30 s). One grid, a header row then a row per task.</summary>
+    void DrawTasks()
+    {
+        var tasks = BoardQueue.Board();
+        var now = DateTime.Now;
+        TaskTable.Children.Clear();
+        TaskTable.RowDefinitions.Clear();
+        if (TaskTable.ColumnDefinitions.Count == 0)
+            for (var c = 0; c < TaskHeads.Length; c++)
+                TaskTable.ColumnDefinitions.Add(new ColumnDefinition
+                {
+                    Width = c == 1 ? new GridLength(1, GridUnitType.Star) : GridLength.Auto,
+                    MaxWidth = c is 0 or 3 ? 180 : double.PositiveInfinity,
+                });
+        var open = tasks.Count(t => t.State != "completed");
+        var yours = tasks.Count(t => t.NeedsUser.Length > 0);
+        TaskCount.Text = tasks.Count == 0 ? "" : $"{open} open · {tasks.Count - open} done today" + (yours > 0 ? $" · {yours} need you" : "");
+        TaskTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        for (var c = 0; c < TaskHeads.Length; c++) Cell(0, c, TaskHeads[c], "Faint", semi: true);
+        if (tasks.Count == 0)
+        {
+            TaskTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var none = Cell(1, 0, "No board tasks open or finished today", "Faint");
+            Grid.SetColumnSpan(none, TaskHeads.Length);
+            return;
+        }
+        for (var i = 0; i < tasks.Count; i++)
+        {
+            var t = tasks[i];
+            var r = i + 1;
+            var done = t.State == "completed";
+            TaskTable.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+            var ink = done ? "Faint" : "Text";
+            Cell(r, 0, t.Project, done ? "Faint" : "Dim");
+            Cell(r, 1, t.Title, ink).ToolTip = t.Id + " · " + t.Title;
+            Cell(r, 2, t.State switch { "plan_review" => "plan review", "in_progress" => "in progress", "completed" => "done", var s => s },
+                t.State switch { "plan_review" => "Yellow", "in_progress" => "Blue", "ready" => "Green", "blocked" => "Orange", _ => "Faint" });
+            Cell(r, 3, t.Owner, done ? "Faint" : "Dim");
+            Cell(r, 4, BoardQueue.Age(t.Updated, now), "Faint").ToolTip = t.Updated;
+            Cell(r, 5, string.Join(", ", t.BlockedBy), "Orange");
+            Cell(r, 6, t.NeedsUser, "Yellow", semi: true);
+        }
+    }
+
+    TextBlock Cell(int row, int col, string text, string brush, bool semi = false)
+    {
+        var tb = new TextBlock
+        {
+            Text = text, FontSize = row == 0 ? 11 : 12, Margin = new Thickness(0, row == 0 ? 0 : 3, 16, row == 0 ? 3 : 0),
+            TextTrimming = TextTrimming.CharacterEllipsis, FontWeight = semi ? FontWeights.SemiBold : FontWeights.Normal,
+        };
+        System.Windows.Documents.Typography.SetNumeralAlignment(tb, FontNumeralAlignment.Tabular);
+        tb.SetResourceReference(TextBlock.ForegroundProperty, brush);
+        Grid.SetRow(tb, row);
+        Grid.SetColumn(tb, col);
+        TaskTable.Children.Add(tb);
+        return tb;
+    }
+
     static Path Line(OrgLine l)
     {
         var fig = new PathFigure { StartPoint = new Point(l.Points[0].X + .5, l.Points[0].Y) };
@@ -146,11 +207,10 @@ public partial class OrgView : UserControl
             head.Children.Add(StatusDot(n.Status));
         // right-docked, so before the title: the open button, then the read-comments toggle
         var go = Target(n);
-        var talk = CanTalk?.Invoke() == true && OrgFocus.Line(n) is not null;
-        // a session card's click shows its queued tasks; a card that talks to the manager on a click: its tab (or
-        // unpark) moves to the open button and a double-click
+        // a session card's click shows its queued tasks: its tab moves to the open button and a double-click. No card
+        // click types anything into the manager's chat (user 2026-12-10).
         var peek = n.Kind == OrgKind.Session;
-        FrameworkElement? open = (talk || peek) && go is not null ? OpenButton(n, go) : null;
+        FrameworkElement? open = peek && go is not null ? OpenButton(n, go) : null;
         if (open is not null) { DockPanel.SetDock(open, Dock.Right); head.Children.Add(open); }
         if (n.ReadComments.Count > 0) { var read = ReadToggle(n); DockPanel.SetDock(read, Dock.Right); head.Children.Add(read); }
         if (flat && n.Sub.Length > 0)
@@ -215,7 +275,7 @@ public partial class OrgView : UserControl
             card.MouseEnter += (_, _) => open.Opacity = 1;
             card.MouseLeave += (_, _) => open.Opacity = OpenRest;
         }
-        if (talk || peek || go is not null)
+        if (peek || go is not null)
         {
             card.Cursor = Cursors.Hand;
             card.MouseEnter += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "Ghost");
@@ -223,22 +283,14 @@ public partial class OrgView : UserControl
             if (peek)
             {
                 var shown = _peek.Contains(n.Key);
-                card.ToolTip = (shown ? "hide" : "show") + " its queued tasks" + (talk ? " · ask the manager about it" : "")
-                    + (go is null ? "" : " · double-click: go to its tab");
+                card.ToolTip = (shown ? "hide" : "show") + " its queued tasks" + (go is null ? "" : " · double-click: go to its tab");
                 card.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && go is not null) { e.Handled = true; go(); } };
                 card.MouseLeftButtonUp += (_, e) =>
                 {
                     e.Handled = true;
                     if (!_peek.Remove(n.Key)) _peek.Add(n.Key);
-                    if (talk) Talk?.Invoke(n);
                     Draw();
                 };
-            }
-            else if (talk)
-            {
-                card.ToolTip = "ask the manager about this" + (go is null ? "" : " · double-click: " + (Tip(n) ?? "open"));
-                card.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && go is not null) { e.Handled = true; go(); } };
-                card.MouseLeftButtonUp += (_, e) => { e.Handled = true; Talk?.Invoke(n); };
             }
             else card.MouseLeftButtonUp += (_, e) => { e.Handled = true; go!(); };
         }

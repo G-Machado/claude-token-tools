@@ -102,7 +102,9 @@
                     </Style>
                 </StackPanel.Resources>
                 <!-- the one Manager section (organogram + manager chat) has its own button, wherever you are -->
-                <Button Content="MANAGER" Click="OnManagerPill" Style="{StaticResource CapPill}" Margin="0,0,8,0" VerticalAlignment="Center"
+                <!-- the manager has no tab row: its state dot, context and cache life ride on the pill (UpdateManagerPill) -->
+                <Ellipse x:Name="ManagerDot" Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed"/>
+                <Button x:Name="ManagerPill" Content="MANAGER" Click="OnManagerPill" Style="{StaticResource CapPill}" Margin="0,0,8,0" VerticalAlignment="Center"
                         ToolTip="the Manager: organogram and manager chat on one page"/>
                 <!-- an update to pull (Updater): a click offers it; while waiting on busy tabs, restart now or cancel -->
                 <Button x:Name="UpdatePill" Content="{Binding Pill}" ToolTip="{Binding Tip}" Click="OnUpdatePill" VerticalAlignment="Center">

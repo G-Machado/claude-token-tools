@@ -51,6 +51,10 @@ public static class ManagerTab
         File.Exists(Path.Combine(checkpointsDir, cfg.Checkpoint)) ? "/unpark manager --handoff" : cfg.Prompt;
 
     /// <summary>Same folder whatever the case, slash direction or trailing separator.</summary>
+    /// <summary>The MANAGER pill's numbers: "84k · 42m" (context, cache minutes left; '?' unknown); "" with neither.</summary>
+    public static string Badge(double ctxK, int cacheMin) =>
+        ctxK <= 0 && cacheMin < 0 ? "" : $"{(ctxK > 0 ? $"{ctxK:0}k" : "?")} · {(cacheMin >= 0 ? $"{cacheMin}m" : "?")}";
+
     public static bool IsManager(ManagerConfig cfg, string? cwd) => cwd is { Length: > 0 } && Norm(cwd) == Norm(cfg.Cwd);
 
     /// <summary>A tab that can be the manager: in its folder, and not a worker unparked there under its own topic (board

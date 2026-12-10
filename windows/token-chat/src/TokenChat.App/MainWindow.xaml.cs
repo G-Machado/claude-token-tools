@@ -57,13 +57,10 @@ public partial class MainWindow : Window
         Closed += (_, _) => _manager.Stop();
         // one manager, docked on the organogram page only: never the chat's tab as well
         _manager.TabChanged += DockManager;
+        // a card click types nothing into the manager's chat (user 2026-12-10, reversing 12-09's topic line)
         Org.CanTalk = () => _manager.Tab is not null;
-        Org.Talk += n =>
-        {
-            if (_manager.Tab is not { } m || OrgFocus.Line(n) is not { } line) return;
-            m.PushDraft(d => OrgFocus.Apply(d, line));
-        };
         _sidebar.Refreshed += SyncSidebar;
+        _sidebar.Refreshed += UpdateManagerPill;
         Side.List.ItemsSource = _sidebar.Items;
         Side.Model = _sidebar;
         Side.Usage.DataContext = _sidebar.Usage;
@@ -253,6 +250,32 @@ public partial class MainWindow : Window
         if (!Directory.Exists(dir)) { Side.Say($"{Path.GetFileName(dir)}: the folder is gone, cannot resume"); return; }
         CloseSession(past);
         Open(dir, sid, false, null, null, null);
+    }
+
+    /// <summary>The MANAGER pill carries the manager tab's info now that it has no row: a state dot, context and cache
+    /// life, "needs you" in yellow while it waits on the user. A click still opens the page with its chat.</summary>
+    void UpdateManagerPill()
+    {
+        if (_sidebar?.Manager() is not var (tab, ctx, cache, needs))
+        {
+            ManagerPill.Content = "MANAGER";
+            ManagerPill.ClearValue(ForegroundProperty);
+            ManagerPill.ToolTip = "the Manager: organogram and manager chat on one page (no manager tab open)";
+            ManagerDot.Visibility = Visibility.Collapsed;
+            return;
+        }
+        var badge = ManagerTab.Badge(ctx, cache);
+        ManagerPill.Content = "MANAGER" + (needs ? " · NEEDS YOU" : "") + (badge.Length > 0 ? " · " + badge : "");
+        if (needs) ManagerPill.SetResourceReference(ForegroundProperty, "Yellow");
+        else ManagerPill.ClearValue(ForegroundProperty);
+        ManagerPill.ToolTip = $"the Manager ({tab.DisplayTitle}): {(needs ? "waiting on you" : tab.State)}"
+            + (ctx > 0 ? $" · context {ctx:0}k" : "") + (cache >= 0 ? $" · cache {cache} min left" : "")
+            + " · click: organogram and its chat";
+        ManagerDot.Visibility = Visibility.Visible;
+        ManagerDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, needs ? "Yellow" : tab.State switch
+        {
+            "working" => "Blue", "exited" => "Faint", _ => "Green",
+        });
     }
 
     /// <summary>The organogram row: like analytics, no session row stays selected.</summary>

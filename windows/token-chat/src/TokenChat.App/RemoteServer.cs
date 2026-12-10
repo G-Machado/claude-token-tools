@@ -493,6 +493,12 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             ["type"] = "org", ["header"] = tree.Header,
             ["manager"] = tree.Manager is { } m ? Node(m) : null,
             ["projects"] = new JsonArray([.. tree.Projects.Select(p => (JsonNode)Node(p))]),
+            // the task table above the organogram (BoardQueue.Board): open tasks of every project, today's finished ones
+            ["tasks"] = new JsonArray([.. BoardQueue.Board().Select(t => (JsonNode)new JsonObject
+            {
+                ["id"] = t.Id, ["project"] = t.Project, ["title"] = t.Title, ["state"] = t.State, ["owner"] = t.Owner,
+                ["age"] = BoardQueue.Age(t.Updated, DateTime.Now), ["blockedBy"] = string.Join(", ", t.BlockedBy), ["needs"] = t.NeedsUser,
+            })]),
         };
         var json = msg.ToJsonString();
         if (json == c.LastOrg) return;
@@ -578,7 +584,12 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 ["state"] = w.State, ["status"] = w.Status, ["ctx"] = w.Ctx, ["tab"] = w.Tab is { } wt ? TabId(wt) : null,
             })]) : null,
             ["workersAge"] = t.HasWorkers ? t.WorkersAge : null,
+            // the manager tab: the phone leaves it out of Sessions and shows these on its Manager item instead
+            ["manager"] = t.IsManager,
         })]),
+        ["managerInfo"] = Side?.Manager() is var (mt, ctx, cache, needs)
+            ? new JsonObject { ["tab"] = TabId(mt), ["state"] = needs ? "waiting" : mt.State, ["needs"] = needs, ["ctx"] = (int)ctx, ["cache"] = cache }
+            : null,
     };
 
     JsonObject Hello() => new()

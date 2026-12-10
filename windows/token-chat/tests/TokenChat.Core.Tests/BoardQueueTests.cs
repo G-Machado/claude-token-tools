@@ -31,6 +31,39 @@ public class BoardQueueTests
     }
 
     [Fact]
+    public void All_is_every_project_open_tasks_and_today_finished_in_order()
+    {
+        var dir = Board(
+            ("p-1", """{ "id": "p-1", "project": "P", "title": "done today", "status": "completed", "updated": "2026-12-10 09:00" }"""),
+            ("p-2", """{ "id": "p-2", "project": "P", "title": "done yesterday", "status": "completed", "updated": "2026-12-09 23:00" }"""),
+            ("p-3", """{ "id": "p-3", "project": "P", "title": "blocked", "status": "pending", "updated": "2026-12-10 08:00", "blocked_by": ["p-1", "p-9"] }"""),
+            ("p-4", """{ "id": "p-4", "project": "P", "title": "review me", "status": "plan_review", "updated": "2026-12-10 07:00" }"""),
+            ("q-1", """{ "id": "q-1", "project": "Q", "title": "working @topic:w", "status": "in_progress", "owner": "topic:w", "updated": "2026-12-10 06:00" }"""),
+            ("q-2", """{ "id": "q-2", "project": "Q", "title": "no updated", "status": "pending", "created": "2026-12-08 10:00" }"""),
+            ("q-3", """{ "id": "q-3", "project": "Q", "title": "gone", "status": "cancelled", "updated": "2026-12-10 10:00" }"""));
+        try
+        {
+            var all = BoardQueue.All(dir, new DateTime(2026, 12, 10, 12, 0, 0));
+            Assert.Equal(["p-4", "q-1", "q-2", "p-3", "p-1"], all.Select(t => t.Id));
+            Assert.Equal("approve plan", all[0].NeedsUser);
+            Assert.Equal("", all[1].NeedsUser);
+            Assert.Equal("w", all[1].Owner);
+            Assert.Equal("working", all[1].Title);
+            Assert.Equal("2026-12-08 10:00", all[2].Updated);
+            Assert.Equal(["p-9"], all[3].BlockedBy);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Theory]
+    [InlineData("2026-12-10 11:58", "2m")]
+    [InlineData("2026-12-10 09:00", "3h")]
+    [InlineData("2026-12-08 12:00", "2d")]
+    [InlineData("junk", "")]
+    public void Age_is_short(string stamp, string expected) =>
+        Assert.Equal(expected, BoardQueue.Age(stamp, new DateTime(2026, 12, 10, 12, 0, 0)));
+
+    [Fact]
     public void Missing_board_is_no_tasks() => Assert.Empty(BoardQueue.Read(@"C:\no\such\board"));
 
     [Theory]

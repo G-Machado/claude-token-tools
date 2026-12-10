@@ -184,8 +184,10 @@ public sealed class Sidebar
         var kids = _tabs.Where(parents.ContainsKey).ToLookup(t => parents[t]);
         IEnumerable<SessionTab> Below(SessionTab t) => kids[t].SelectMany(c => Below(c).Prepend(c));
         var want = new List<(object Key, Action<SidebarItem> Set)>();
-        // the pinned manager's group leads; the rest keep their order (OrderBy is stable)
-        foreach (var g in _tabs.Where(t => !parents.ContainsKey(t)).GroupBy(GroupOf).OrderBy(g => g.Any(t => t.IsManager) ? 0 : 1))
+        // the manager has no row: it lives on the MANAGER pill and the organogram page (user 2026-12-10). A tab whose
+        // parent is the manager is a root of its own group; the rest keep their order.
+        bool Root(SessionTab t) => !t.IsManager && (!parents.TryGetValue(t, out var p) || p.IsManager);
+        foreach (var g in _tabs.Where(Root).GroupBy(GroupOf))
         {
             var first = g.First();
             var named = g.Key.StartsWith('#');
@@ -368,6 +370,19 @@ public sealed class Sidebar
     }
 
     static string Str(JsonObject? o, string k) => SidebarItem.Str(o, k);
+
+    /// <summary>The manager tab's numbers for the MANAGER pill and the phone's Manager item: context (k), cache minutes
+    /// left (-1 unknown), whether it waits on the user. Null while no manager tab is open.</summary>
+    public (SessionTab Tab, double Ctx, int CacheMin, bool NeedsYou)? Manager()
+    {
+        if (_tabs.FirstOrDefault(t => t.IsManager && !t.Exited && !t.HandedOff) is not { } m) return null;
+        var feed = SessionTab.Feed.Value.Snapshot;
+        JsonObject? s = null;
+        if (m.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
+        var age = feed is null ? 0 : (int)Math.Floor((DateTimeOffset.UtcNow - feed.Generated).TotalMinutes);
+        var cache = s?["cache_left_min"] is null ? -1 : Math.Max(0, (int)SidebarItem.Num(s, "cache_left_min") - age);
+        return (m, SidebarItem.Num(s, "context_k"), cache, m.Waiting && !m.AsksMaster);
+    }
 
     /// <summary>The organogram's inputs: this window's tabs with the feed's numbers, the parked strands and the manager's
     /// inbox. Keyed back to the tabs so a click can select one; a tab with no session id yet gets a stand-in key.</summary>
