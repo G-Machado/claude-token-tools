@@ -372,7 +372,9 @@ public sealed class Sidebar
     /// <summary>The organogram's inputs: this window's tabs with the feed's numbers, the parked strands and the manager's
     /// inbox. Keyed back to the tabs so a click can select one; a tab with no session id yet gets a stand-in key.</summary>
     /// <param name="liveOnly">The desktop page beside the docked manager: open tabs only, no closed ones, no parked strands.</param>
-    public (OrgTree Tree, IReadOnlyDictionary<string, SessionTab> Tabs) Org(IReadOnlySet<string>? expanded = null, bool liveOnly = false)
+    /// <param name="queued">Session card keys whose queued board tasks show as rows under them (BoardQueue).</param>
+    public (OrgTree Tree, IReadOnlyDictionary<string, SessionTab> Tabs) Org(IReadOnlySet<string>? expanded = null, bool liveOnly = false,
+        IReadOnlySet<string>? queued = null)
     {
         var feed = SessionTab.Feed.Value.Snapshot;
         var parents = ParentTabs();
@@ -404,7 +406,9 @@ public sealed class Sidebar
             try { inbox = Directory.Exists(cfg.Inbox) ? ManagerTab.InboxCount(Directory.GetFiles(cfg.Inbox)) : 0; }
             catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
         var comments = cfg is null ? [] : OrgComment.Load(cfg.Inbox, DateTime.Now);
-        return (OrgModel.Build(sessions, parked, totals, cfg?.Cwd, inbox, comments, expanded), tabs);
+        var tree = OrgModel.Build(sessions, parked, totals, cfg?.Cwd, inbox, comments, expanded);
+        if (queued is { Count: > 0 }) OrgModel.Queue(tree, queued, p => BoardQueue.For(p));
+        return (tree, tabs);
     }
 
     /// <summary>A comment on an organogram card: a note in the manager's inbox, read by its next idle /ingest. False when

@@ -24,36 +24,27 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.tokenchat.remote.TokenChatApp
-import dev.tokenchat.remote.data.Msg
 import dev.tokenchat.remote.data.OrgNode
 import dev.tokenchat.remote.ui.components.Stripe
 import dev.tokenchat.remote.ui.theme.LocalTokenColors
@@ -69,25 +60,16 @@ private fun flatten(n: OrgNode, indent: Int, out: MutableList<OrgLine>) {
 }
 
 /** The desktop organogram as a list (a phone has no width for its columns): the manager, each open project with its
- *  sessions, then the parked-only projects. Any card takes a comment for the manager; the server pushes changes. */
+ *  sessions, then the parked-only projects. A tab card opens its tab; the server pushes changes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
     val c = LocalTokenColors.current
     val store = app.store
     val org by store.org.collectAsStateWithLifecycle()
-    var commenting by remember { mutableStateOf<OrgNode?>(null) }
-    val ctx = LocalContext.current
     DisposableEffect(Unit) {
         store.openOrg()
         onDispose { store.closeOrg() }
-    }
-    LaunchedEffect(Unit) {
-        store.events.collect { e ->
-            if (e is Msg.Commented)
-                android.widget.Toast.makeText(ctx, if (e.ok) "Comment sent to the manager" else "Not sent: ${e.error ?: "unknown"}",
-                    android.widget.Toast.LENGTH_SHORT).show()
-        }
     }
     val lines = remember(org) {
         val out = mutableListOf<OrgLine>()
@@ -121,8 +103,7 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
         }
         LazyColumn(Modifier.padding(pad).fillMaxSize(), contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(lines, key = { it.node.key }) { l ->
-                OrgCard(l.node, l.indent, c, onOpen = l.node.tab?.let { t -> { onOpen(t) } },
-                    onComment = { commenting = l.node }, onRead = { store.toggleRead(l.node.key) })
+                OrgCard(l.node, l.indent, c, onOpen = l.node.tab?.let { t -> { onOpen(t) } }, onRead = { store.toggleRead(l.node.key) })
             }
             if (chips.isNotEmpty()) {
                 item(key = "chips-label") {
@@ -130,33 +111,10 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit) {
                         fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(start = 4.dp, top = 14.dp, bottom = 2.dp))
                 }
                 items(chips, key = { it.key }) { p ->
-                    OrgCard(p, 0, c, onOpen = null, onComment = { commenting = p }, onRead = { store.toggleRead(p.key) })
+                    OrgCard(p, 0, c, onOpen = null, onRead = { store.toggleRead(p.key) })
                 }
             }
         }
-    }
-
-    commenting?.let { n ->
-        var text by remember(n.key) { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { commenting = null },
-            title = { Text("Comment on ${n.title}", fontSize = 16.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-            text = {
-                Column {
-                    OutlinedTextField(text, { text = it }, Modifier.fillMaxWidth(), minLines = 2, maxLines = 6,
-                        placeholder = { Text("What should the manager do?") })
-                    Text("The manager reads it at its next idle turn.", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(top = 6.dp))
-                }
-            },
-            confirmButton = {
-                TextButton(enabled = text.isNotBlank(), onClick = {
-                    if (!store.comment(n.key, text.trim()))
-                        android.widget.Toast.makeText(ctx, "Offline: not sent", android.widget.Toast.LENGTH_SHORT).show()
-                    commenting = null
-                }) { Text("Send") }
-            },
-            dismissButton = { TextButton(onClick = { commenting = null }) { Text("Cancel") } },
-        )
     }
 }
 
@@ -165,7 +123,7 @@ private fun dotOf(c: TokenColors, status: String): Color = when (status) {
 }
 
 @Composable
-private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit)?, onComment: () -> Unit, onRead: () -> Unit) {
+private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit)?, onRead: () -> Unit) {
     val flat = n.kind == "parked" || n.kind == "more"
     val chip = n.kind == "project" && n.dim
     val shape = RoundedCornerShape(if (flat) 4.dp else 8.dp)
@@ -200,10 +158,6 @@ private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit
                 Spacer(Modifier.width(2.dp))
                 Text("${n.read}", fontSize = 12.sp, color = c.green.copy(alpha = if (n.expanded) 1f else .75f))
             }
-        if (n.canComment)
-            IconButton(onClick = onComment, modifier = Modifier.size(36.dp)) {
-                Icon(Icons.Filled.Edit, contentDescription = "Comment on ${n.title}", tint = c.faint, modifier = Modifier.size(16.dp))
-            }
-        else if (!flat && !chip) Spacer(Modifier.width(8.dp))
+        if (!flat && !chip) Spacer(Modifier.width(8.dp))
     }
 }

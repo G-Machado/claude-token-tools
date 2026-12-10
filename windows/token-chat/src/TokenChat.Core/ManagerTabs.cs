@@ -62,7 +62,7 @@ public static class ManagerTabs
     }
 
     /// <summary>topic → board status, from a task's '@topic:x' title tag or its 'topic:x' owner. A later file wins over
-    /// an earlier one only when the earlier is done or cancelled, so the open task for a topic shows.</summary>
+    /// an earlier one only when the earlier is completed (board.py; done or cancelled kept as aliases), so the open task for a topic shows.</summary>
     public static Dictionary<string, string> BoardStatus(string dir)
     {
         var map = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -77,7 +77,7 @@ public static class ManagerTabs
                     var status = Str(j, "status");
                     if (status.Length == 0) continue;
                     foreach (var topic in Topics(Str(j, "title"), Str(j, "owner")))
-                        if (!map.TryGetValue(topic, out var had) || had is "done" or "cancelled") map[topic] = status;
+                        if (!map.TryGetValue(topic, out var had) || had is "completed" or "done" or "cancelled") map[topic] = status;
                 }
                 catch (Exception e) when (e is IOException or JsonException or UnauthorizedAccessException or InvalidOperationException) { }
             }

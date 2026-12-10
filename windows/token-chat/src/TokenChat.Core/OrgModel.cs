@@ -2,7 +2,7 @@ using System.Globalization;
 
 namespace TokenChat.Core;
 
-public enum OrgKind { Manager, Project, Session, Parked, More, Comment }
+public enum OrgKind { Manager, Project, Session, Parked, More, Comment, Task }
 public enum OrgStatus { Idle, Running, Waiting, Asking, Done, Exited }
 public enum OrgAccent { None, Green, Blue, Yellow }
 
@@ -36,6 +36,8 @@ public sealed class OrgNode
     public OrgParked? Parked { get; init; }
     /// <summary>The project folder (Project and More nodes).</summary>
     public string Cwd { get; init; } = "";
+    /// <summary>A Task row's board task; null on its "n more" / "nothing queued" row.</summary>
+    public QueuedTask? Task { get; init; }
     /// <summary>A Comment row's note.</summary>
     public OrgComment? Comment { get; init; }
     /// <summary>Comments on this card the manager has read: an icon on the card, rows only while it is toggled open.</summary>
@@ -181,6 +183,31 @@ public static class OrgModel
         return new OrgTree(manager, ordered, totals);
     }
 
+    /// <summary>Queued board tasks shown under a session card.</summary>
+    public const int QueuedShown = 5;
+
+    /// <summary>Rows of queued board tasks right under each session card in <paramref name="open"/>: its project's (the
+    /// tab's folder name) first <see cref="QueuedShown"/>, then one "n more" row; one "nothing queued" row when none.</summary>
+    public static void Queue(OrgTree tree, IReadOnlySet<string> open, Func<string, IReadOnlyList<QueuedTask>> tasksOf)
+    {
+        if (open.Count == 0) return;
+        foreach (var n in tree.Projects.SelectMany(All).Where(n => n.Kind == OrgKind.Session && open.Contains(n.Key)).ToList())
+        {
+            var tasks = tasksOf(Name(n.Cwd));
+            var rows = tasks.Take(QueuedShown).Select(t => new OrgNode
+            {
+                Kind = OrgKind.Task, Key = "T:" + n.Key + ":" + t.Id, Title = t.Title, Task = t, Depth = n.Depth + 1, Sub = t.State,
+            }).ToList();
+            if (tasks.Count > QueuedShown || tasks.Count == 0)
+                rows.Add(new OrgNode
+                {
+                    Kind = OrgKind.Task, Key = "T:" + n.Key + ":more", Depth = n.Depth + 1,
+                    Title = tasks.Count == 0 ? "nothing queued" : $"{tasks.Count - QueuedShown} more",
+                });
+            n.Children.InsertRange(0, rows);
+        }
+    }
+
     /// <summary>Each comment onto its card: the session it names, else its project's column, else the manager, so none is
     /// lost when a tab closes. A waiting one is a row under the card; a read one is counted on the card, a row only while
     /// the card is toggled open.</summary>
@@ -300,11 +327,11 @@ public sealed record OrgPlacement(IReadOnlyList<(OrgNode Node, OrgRect Rect)> Bo
 public static class OrgLayout
 {
     public const double Pad = 24, CardW = 248, ColGap = 28, LevelGap = 40, RowGap = 10, Indent = 18, Spine = 12, ChipH = 44,
-        Gutter = 12, LabelH = 26;
+        Gutter = 12, LabelH = 26, TaskGap = 2;
 
     public static double HeightOf(OrgKind k) => k switch
     {
-        OrgKind.Parked or OrgKind.More => 30, OrgKind.Session => 52, OrgKind.Comment => 46, _ => 54,
+        OrgKind.Task => 22, OrgKind.Parked or OrgKind.More => 30, OrgKind.Session => 52, OrgKind.Comment => 46, _ => 54,
     };
 
     /// <summary>Columns per band for a width: at least one.</summary>
@@ -375,12 +402,14 @@ public static class OrgLayout
             {
                 foreach (var c in parent.Children)
                 {
+                    // queued tasks hang right under their card, tight and unlinked
+                    if (c.Kind == OrgKind.Task) y -= RowGap - TaskGap;
                     var x = r.X + Indent * (c.Depth + 1);
                     var cr = new OrgRect(x, y, r.Right - x, HeightOf(c.Kind));
                     boxes.Add((c, cr));
                     var sx = pr.X + Spine;
                     var cy = cr.Y + cr.H / 2;
-                    lines.Add(new OrgLine(c, [(sx, pr.Bottom), (sx, cy), (cr.X, cy)]));
+                    if (c.Kind != OrgKind.Task) lines.Add(new OrgLine(c, [(sx, pr.Bottom), (sx, cy), (cr.X, cy)]));
                     y = cr.Bottom + RowGap;
                     Rows(c, cr);
                 }

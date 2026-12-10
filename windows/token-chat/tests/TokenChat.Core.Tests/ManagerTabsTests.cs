@@ -85,6 +85,19 @@ public class ManagerTabsTests
     }
 
     [Fact]
+    public void Board_completed_task_gives_way_to_the_open_one()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "a.json"), """{ "owner": "topic:z", "status": "completed" }""");
+            File.WriteAllText(Path.Combine(dir, "b.json"), """{ "owner": "topic:z", "status": "in_progress" }""");
+            Assert.Equal("in_progress", ManagerTabs.BoardStatus(dir)["z"]);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Missing_board_is_empty() => Assert.Empty(ManagerTabs.BoardStatus(@"C:\no\such\board"));
 
     [Theory]

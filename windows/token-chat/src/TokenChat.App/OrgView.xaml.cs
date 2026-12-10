@@ -1,7 +1,6 @@
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Shapes;
@@ -20,8 +19,8 @@ public partial class OrgView : UserControl
     int _per;
     /// <summary>Cards whose read comments are shown as rows.</summary>
     readonly HashSet<string> _expanded = new(StringComparer.OrdinalIgnoreCase);
-    /// <summary>The open comment box; a redraw waits for it, so the canvas under it is not swapped mid-sentence.</summary>
-    Popup? _compose;
+    /// <summary>Session cards whose queued board tasks are shown as rows under them.</summary>
+    readonly HashSet<string> _peek = new(StringComparer.OrdinalIgnoreCase);
 
     static double Avail(double width) => width - SystemParameters.VerticalScrollBarWidth;
 
@@ -63,10 +62,9 @@ public partial class OrgView : UserControl
     void Draw()
     {
         if (_side is null) return;
-        if (_compose is { IsOpen: true }) return; // its Closed redraws
         // beside the docked manager: live tabs only, no manager card (its chat is right there), no legend or totals
         var minimal = Minimal;
-        var (tree, tabs) = _side.Org(_expanded, liveOnly: minimal);
+        var (tree, tabs) = _side.Org(_expanded, liveOnly: minimal, queued: _peek);
         if (minimal) tree = tree with { Manager = null };
         _tabs = tabs;
         Totals.Text = minimal ? "" : tree.Header;
@@ -113,6 +111,7 @@ public partial class OrgView : UserControl
 
     FrameworkElement Card(OrgNode n)
     {
+        if (n.Kind == OrgKind.Task) return TaskRow(n);
         var minimal = Minimal;
         var flat = n.Kind is OrgKind.Parked or OrgKind.More;
         var chip = n.Kind == OrgKind.Project && n.Dim;
@@ -133,14 +132,14 @@ public partial class OrgView : UserControl
             dot.SetResourceReference(Shape.FillProperty, DotOf(n.Status));
             head.Children.Add(dot);
         }
-        // right-docked, so before the title: the add-comment glyph (on hover), then the read-comments toggle
+        // right-docked, so before the title: the open button, then the read-comments toggle
         var go = Target(n);
         var talk = CanTalk?.Invoke() == true && OrgFocus.Line(n) is not null;
-        // a click talks to the manager about the card, so its tab (or unpark) moves to a hover glyph and a double-click
-        FrameworkElement? open = talk && go is not null ? OpenGlyph(n, go) : null;
+        // a session card's click shows its queued tasks; a card that talks to the manager on a click: its tab (or
+        // unpark) moves to the open button and a double-click
+        var peek = n.Kind == OrgKind.Session;
+        FrameworkElement? open = (talk || peek) && go is not null ? OpenButton(n, go) : null;
         if (open is not null) { DockPanel.SetDock(open, Dock.Right); head.Children.Add(open); }
-        FrameworkElement? add = n.CanComment ? AddComment(n) : null;
-        if (add is not null) { DockPanel.SetDock(add, Dock.Right); head.Children.Add(add); }
         if (n.ReadComments.Count > 0) { var read = ReadToggle(n); DockPanel.SetDock(read, Dock.Right); head.Children.Add(read); }
         if (flat && n.Sub.Length > 0)
         {
@@ -188,22 +187,31 @@ public partial class OrgView : UserControl
         var ground = flat ? "Inset" : n.Kind is OrgKind.Session or OrgKind.Comment ? "Card" : "Track";
         card.SetResourceReference(Border.BackgroundProperty, ground);
         card.SetResourceReference(Border.BorderBrushProperty, n.Accent == OrgAccent.Yellow ? "Yellow" : "Line");
-        if (add is not null)
-        {
-            card.MouseEnter += (_, _) => add.Visibility = Visibility.Visible;
-            card.MouseLeave += (_, _) => { if (_compose?.PlacementTarget != card || !_compose.IsOpen) add.Visibility = Visibility.Hidden; };
-        }
         if (open is not null)
         {
-            card.MouseEnter += (_, _) => open.Visibility = Visibility.Visible;
-            card.MouseLeave += (_, _) => open.Visibility = Visibility.Hidden;
+            card.MouseEnter += (_, _) => open.Opacity = 1;
+            card.MouseLeave += (_, _) => open.Opacity = OpenRest;
         }
-        if (talk || go is not null)
+        if (talk || peek || go is not null)
         {
             card.Cursor = Cursors.Hand;
             card.MouseEnter += (_, _) => card.SetResourceReference(Border.BackgroundProperty, "Ghost");
             card.MouseLeave += (_, _) => card.SetResourceReference(Border.BackgroundProperty, ground);
-            if (talk)
+            if (peek)
+            {
+                var shown = _peek.Contains(n.Key);
+                card.ToolTip = (shown ? "hide" : "show") + " its queued tasks" + (talk ? " · ask the manager about it" : "")
+                    + (go is null ? "" : " · double-click: go to its tab");
+                card.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && go is not null) { e.Handled = true; go(); } };
+                card.MouseLeftButtonUp += (_, e) =>
+                {
+                    e.Handled = true;
+                    if (!_peek.Remove(n.Key)) _peek.Add(n.Key);
+                    if (talk) Talk?.Invoke(n);
+                    Draw();
+                };
+            }
+            else if (talk)
             {
                 card.ToolTip = "ask the manager about this" + (go is null ? "" : " · double-click: " + (Tip(n) ?? "open"));
                 card.MouseLeftButtonDown += (_, e) => { if (e.ClickCount == 2 && go is not null) { e.Handled = true; go(); } };
@@ -214,38 +222,49 @@ public partial class OrgView : UserControl
         return card;
     }
 
-    /// <summary>The hover glyph that does what a click did before the manager docked: its tab, or unpark.</summary>
-    static FrameworkElement OpenGlyph(OrgNode n, Action go)
+    /// <summary>The open button's opacity while the pointer is off its card: always there, so it never jumps in.</summary>
+    const double OpenRest = .55;
+
+    /// <summary>The open button: what a click did before the card got its own click (its tab, or unpark). A fixed 22 px
+    /// square beside the title, faint until its card is hovered; its own hover and press fill it.</summary>
+    static FrameworkElement OpenButton(OrgNode n, Action go)
     {
-        var g = Glyph("", "Dim", 12, new Thickness(8, 0, 0, 0));
-        g.Visibility = Visibility.Hidden;
-        g.Cursor = Cursors.Hand;
-        g.ToolTip = n.Kind == OrgKind.Parked ? "unpark in a new tab" : n.Kind == OrgKind.Session ? "go to its tab" : Tip(n) ?? "open";
-        g.MouseEnter += (_, _) => g.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        g.MouseLeave += (_, _) => g.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
-        g.MouseLeftButtonDown += (_, e) => e.Handled = true;
-        g.MouseLeftButtonUp += (_, e) => { e.Handled = true; go(); };
-        return g;
+        var glyph = Glyph("\uE8A7", "Dim", 11, new Thickness(0));
+        glyph.HorizontalAlignment = HorizontalAlignment.Center;
+        var b = new Border
+        {
+            Child = glyph, Width = 22, Height = 22, CornerRadius = new CornerRadius(4), Margin = new Thickness(6, -3, -4, -3),
+            Background = Brushes.Transparent, Cursor = Cursors.Hand, Opacity = OpenRest, VerticalAlignment = VerticalAlignment.Center,
+            ToolTip = n.Kind == OrgKind.Parked ? "unpark in a new tab" : n.Kind == OrgKind.Session ? "go to its tab" : Tip(n) ?? "open",
+        };
+        void Look(string? fill, string fg)
+        {
+            if (fill is null) b.Background = Brushes.Transparent; else b.SetResourceReference(Border.BackgroundProperty, fill);
+            glyph.SetResourceReference(TextBlock.ForegroundProperty, fg);
+        }
+        b.MouseEnter += (_, _) => Look("Track", "Text");
+        b.MouseLeave += (_, _) => Look(null, "Dim");
+        b.MouseLeftButtonDown += (_, e) => { e.Handled = true; Look("Line", "Text"); };
+        b.MouseLeftButtonUp += (_, e) => { e.Handled = true; Look("Track", "Text"); go(); };
+        return b;
     }
 
-    /// <summary>The hover glyph that opens the comment box under its card.</summary>
-    FrameworkElement AddComment(OrgNode n)
+    /// <summary>A queued board task under its session card: status dot and plain title; the "n more" / "nothing queued"
+    /// row is faint text only.</summary>
+    static FrameworkElement TaskRow(OrgNode n)
     {
-        var g = Glyph("\uE90A", "Dim", 12, new Thickness(8, 0, 0, 0));
-        g.Visibility = Visibility.Hidden;
-        g.Cursor = Cursors.Hand;
-        g.ToolTip = "comment: the manager reads it at its next idle turn";
-        g.MouseEnter += (_, _) => g.SetResourceReference(TextBlock.ForegroundProperty, "Text");
-        g.MouseLeave += (_, _) => g.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
-        g.MouseLeftButtonDown += (_, e) => e.Handled = true;
-        g.MouseLeftButtonUp += (_, e) =>
+        var row = new DockPanel { LastChildFill = true, Background = Brushes.Transparent };
+        if (n.Task is { } t)
         {
-            e.Handled = true;
-            var card = (FrameworkElement)g.Parent;
-            while (card is not Border { Parent: Canvas } && card.Parent is FrameworkElement up) card = up;
-            Compose(n, card);
-        };
-        return g;
+            var dot = new Ellipse { Width = 6, Height = 6, Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center };
+            dot.SetResourceReference(Shape.FillProperty, t.State switch { "plan_review" => "Orange", "ready" => "Green", _ => "Faint" });
+            row.Children.Add(dot);
+            row.ToolTip = $"{t.State.Replace('_', ' ')} · {t.Title}";
+        }
+        var title = new TextBlock { Text = n.Title, FontSize = 11.5, TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center };
+        title.SetResourceReference(TextBlock.ForegroundProperty, n.Task is null ? "Faint" : "Dim");
+        row.Children.Add(title);
+        return new Border { Child = row, Padding = new Thickness(2, 0, 6, 0) };
     }
 
     /// <summary>Check + count: the comments the manager has read; a click shows or hides them as rows.</summary>
@@ -267,57 +286,6 @@ public partial class OrgView : UserControl
             Draw();
         };
         return row;
-    }
-
-    /// <summary>The comment box: Enter sends, Shift+Enter is a new line, Esc or a click away closes.</summary>
-    void Compose(OrgNode n, FrameworkElement card)
-    {
-        if (_compose is not null) _compose.IsOpen = false;
-        var box = new TextBox
-        {
-            AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 54, MaxHeight = 140, FontSize = 12.5,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto, BorderThickness = new Thickness(1), Padding = new Thickness(6, 5, 6, 5),
-        };
-        box.SetResourceReference(Control.BackgroundProperty, "Card");
-        box.SetResourceReference(Control.ForegroundProperty, "Text");
-        box.SetResourceReference(Control.BorderBrushProperty, "Line");
-        box.SetResourceReference(TextBoxBase.CaretBrushProperty, "Text");
-        var head = new TextBlock { Text = "comment on " + n.Title, FontSize = 11.5, FontWeight = FontWeights.SemiBold,
-            Margin = new Thickness(0, 0, 0, 6), TextTrimming = TextTrimming.CharacterEllipsis };
-        head.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
-        var hint = new TextBlock { Text = "Enter sends · Shift+Enter new line · Esc closes", FontSize = 10.5, Margin = new Thickness(0, 6, 0, 0) };
-        hint.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
-        var stack = new StackPanel();
-        stack.Children.Add(head);
-        stack.Children.Add(box);
-        stack.Children.Add(hint);
-        var frame = new Border { Child = stack, Padding = new Thickness(10), CornerRadius = new CornerRadius(6), BorderThickness = new Thickness(1),
-            Width = Math.Max(card.ActualWidth, 280) };
-        frame.SetResourceReference(Border.BackgroundProperty, "Track");
-        frame.SetResourceReference(Border.BorderBrushProperty, "Line");
-        var pop = new Popup { Child = frame, PlacementTarget = card, Placement = PlacementMode.Bottom, VerticalOffset = 4,
-            StaysOpen = false, AllowsTransparency = true };
-        box.PreviewKeyDown += (_, e) =>
-        {
-            if (e.Key == System.Windows.Input.Key.Escape) { e.Handled = true; pop.IsOpen = false; }
-            else if (e.Key == System.Windows.Input.Key.Enter && (Keyboard.Modifiers & ModifierKeys.Shift) == 0)
-            {
-                e.Handled = true;
-                if (box.Text.Trim().Length == 0) return;
-                if (_side?.Comment(n, box.Text) == true) { pop.IsOpen = false; return; }
-                box.SetResourceReference(Control.BorderBrushProperty, "Orange");
-                hint.Text = "not sent: no manager inbox (tokenchat-manager.json) or it could not be written";
-            }
-        };
-        pop.Opened += (_, _) => Dispatcher.BeginInvoke(DispatcherPriority.Input, () => Keyboard.Focus(box));
-        pop.Closed += (_, _) =>
-        {
-            if (_compose == pop) _compose = null;
-            // the redraw that waited, and a fresh card without the hover glyph
-            Schedule();
-        };
-        _compose = pop;
-        pop.IsOpen = true;
     }
 
     static TextBlock Glyph(string code, string brush, double size, Thickness margin)
