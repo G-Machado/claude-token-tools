@@ -39,7 +39,8 @@ public static partial class TranscriptIndex
             ? Directory.EnumerateDirectories(root).Select(d => System.IO.Path.Combine(d, sessionId + ".jsonl")).FirstOrDefault(File.Exists)
             : null;
 
-    /// <summary>/rename's custom-title, else the CLI's ai-title; both are re-appended near the tail.</summary>
+    /// <summary>/rename's custom-title, else the CLI's ai-title (both re-appended near the tail), else the first prompt:
+    /// the CLI writes no ai-title for TokenChat (sdk-cli) sessions, and 269 of 272 transcripts had neither (2026-12-10).</summary>
     public static string? Title(string path)
     {
         try
@@ -50,10 +51,59 @@ public static partial class TranscriptIndex
             s.ReadExactly(buffer);
             var tail = Encoding.UTF8.GetString(buffer);
             string? Last(Regex r) => r.Matches(tail) is { Count: > 0 } m ? Regex.Unescape(m[^1].Groups[1].Value) : null;
-            return Last(CustomTitle()) ?? Last(AiTitle());
+            if ((Last(CustomTitle()) ?? Last(AiTitle())) is { Length: > 0 } t) return t;
+            s.Seek(0, SeekOrigin.Begin);
+            using var reader = new StreamReader(s, Encoding.UTF8);
+            return FirstPrompt(reader);
         }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return null; }
     }
+
+    const int HeadLines = 400;
+
+    /// <summary>The first prompt the user typed, as a title: '/unpark tokenchat-polish --handoff' reads 'Tokenchat polish',
+    /// other commands and wrapped text (system reminders, cross-session messages, command output) are skipped.</summary>
+    public static string? FirstPrompt(TextReader reader)
+    {
+        for (var i = 0; i < HeadLines && reader.ReadLine() is { } line; i++)
+        {
+            if (!line.Contains("\"type\":\"user\"") || line.Contains("\"isMeta\":true")) continue;
+            System.Text.Json.Nodes.JsonNode? content;
+            try { content = System.Text.Json.Nodes.JsonNode.Parse(line)?["message"]?["content"]; }
+            catch (System.Text.Json.JsonException) { continue; }
+            var text = content switch
+            {
+                System.Text.Json.Nodes.JsonValue v => v.ToString(),
+                System.Text.Json.Nodes.JsonArray a => a.FirstOrDefault(b => b?["type"]?.ToString() == "text")?["text"]?.ToString(),
+                _ => null,
+            };
+            if (PromptTitle(text) is { } t) return t;
+        }
+        return null;
+    }
+
+    static string? PromptTitle(string? text)
+    {
+        if (text is not { Length: > 0 }) return null;
+        text = text.Trim();
+        if (CommandName().Match(text) is { Success: true } cmd)
+        {
+            var args = CommandArgs().Match(text) is { Success: true } a ? a.Groups[1].Value.Trim() : "";
+            var first = args.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            return cmd.Groups[1].Value is "unpark" or "handoff" && first is { } topic && !topic.StartsWith('-')
+                ? SessionTitle.Humanise(topic) : null;
+        }
+        if (text.StartsWith('<')) return null;
+        var oneLine = string.Join(' ', text.Split((char[])['\r', '\n', '\t', ' '], StringSplitOptions.RemoveEmptyEntries));
+        return oneLine.Length == 0 ? null
+            : oneLine.Length > SessionTitle.MaxChars ? oneLine[..SessionTitle.MaxChars].TrimEnd() + "…" : oneLine;
+    }
+
+    [GeneratedRegex("<command-name>/?([^<]+)</command-name>")]
+    private static partial Regex CommandName();
+
+    [GeneratedRegex("<command-args>([^<]*)</command-args>")]
+    private static partial Regex CommandArgs();
 
     [GeneratedRegex("""
         "customTitle":"((?:[^"\\]|\\.)*)"
