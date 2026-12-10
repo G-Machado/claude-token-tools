@@ -106,6 +106,9 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         _app = app;
         _tick = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => Tick(), ui);
         _tick.Start();
+        // a board/tasks write (claim, plan, note, done) re-sends 'org' at once; PushOrg drops an unchanged payload
+        BoardQueue.Changed += () => ui.BeginInvoke(PushOrgs);
+        BoardQueue.Watch();
         if (KeepAwake) Awake(true);
     }
 
@@ -480,6 +483,8 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             {
                 ["id"] = t.Id, ["project"] = t.Project, ["title"] = t.Title, ["state"] = t.State, ["owner"] = t.Owner,
                 ["age"] = BoardQueue.Age(t.Updated, DateTime.Now), ["blockedBy"] = string.Join(", ", t.BlockedBy), ["needs"] = t.NeedsUser,
+                // the caret's brief / plan / summary, each cut at 4k chars to bound the payload
+                ["brief"] = Cut(t.Brief), ["plan"] = Cut(t.Plan), ["summary"] = Cut(t.Summary),
             })]),
         };
         var json = msg.ToJsonString();
@@ -487,6 +492,8 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         c.LastOrg = json;
         c.Send(msg);
     }
+
+    static string Cut(string s) => s.Length <= 4000 ? s : s[..4000] + "…";
 
     static string? Hex(Brush? b) => b is SolidColorBrush s
         ? (s.Color.A == 255 ? $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}" : $"#{s.Color.R:X2}{s.Color.G:X2}{s.Color.B:X2}{s.Color.A:X2}")

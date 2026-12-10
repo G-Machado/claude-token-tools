@@ -85,6 +85,23 @@ public class ManagerTabsTests
     }
 
     [Fact]
+    public void Row_task_id_beats_the_topics_older_task()
+    {
+        var dir = Directory.CreateTempSubdirectory().FullName;
+        try
+        {
+            File.WriteAllText(Path.Combine(dir, "a.json"), """{ "id": "p-27", "owner": "topic:t", "status": "completed" }""");
+            File.WriteAllText(Path.Combine(dir, "b.json"), """{ "id": "p-29", "owner": "@d367e178", "status": "in_progress" }""");
+            var board = ManagerTabs.BoardStatus(dir);
+            var file = new ManagerTabsFile(null, [new ManagerTabRow("w", "p", "p-29", "", "t", "", ""), new ManagerTabRow("v", "p", "", "", "t", "", "")]);
+            var v = ManagerTabs.Merge(file, [], board);
+            Assert.Equal("in_progress", v[0].BoardStatus);
+            Assert.Equal("completed", v[1].BoardStatus);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
     public void Board_completed_task_gives_way_to_the_open_one()
     {
         var dir = Directory.CreateTempSubdirectory().FullName;

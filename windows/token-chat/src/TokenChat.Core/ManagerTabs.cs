@@ -76,6 +76,9 @@ public static class ManagerTabs
                     if (JsonNode.Parse(File.ReadAllText(f)) is not JsonObject j) continue;
                     var status = Str(j, "status");
                     if (status.Length == 0) continue;
+                    // by task id too: a task claimed under a session id ('@sid' owner) has no topic, so the topic key
+                    // would show the topic's older task instead (seen 12-10: -29 in progress shown as -27 completed)
+                    if (Str(j, "id") is { Length: > 0 } id) map["#" + id] = status;
                     foreach (var topic in Topics(Str(j, "title"), Str(j, "owner")))
                         if (!map.TryGetValue(topic, out var had) || had is "completed" or "done" or "cancelled") map[topic] = status;
                 }
@@ -107,7 +110,8 @@ public static class ManagerTabs
         return file.Rows.Select(r =>
         {
             var live = Match(r, tabs);
-            string? status = r.Topic.Length > 0 && board.TryGetValue(r.Topic, out var s) ? s : null;
+            string? status = r.Task.Length > 0 && board.TryGetValue("#" + r.Task, out var byId) ? byId
+                : r.Topic.Length > 0 && board.TryGetValue(r.Topic, out var s) ? s : null;
             return new WorkerView(r, live, status, live is null ? "no tab" : live.Busy ? "working" : "idle");
         }).ToList();
     }

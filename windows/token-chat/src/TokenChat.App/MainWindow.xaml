@@ -50,24 +50,34 @@
             <local:AnalyticsView x:Name="Analytics" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
             <!-- a Unity session's Editor: scene image, hierarchy, inspector (the row's glyph) -->
             <local:EditorView x:Name="Editor" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
-            <!-- the Manager page (the sidebar's Manager row, the MANAGER pill): the board's task table on top, the one manager's
-                 chat below it (the tabs, their tasks and the queued ones are the sidebar's rows, which replaced the organogram) -->
+            <!-- the Manager page (the sidebar's Manager row, the MANAGER pill): the one manager's chat, full height. The board's
+                 task table (TasksView) is a pop-up over it: the TASKS caption pill opens it, Esc or a click outside closes it;
+                 with no manager tab it stays open (the tabs, their tasks and the queued ones are the sidebar's rows) -->
             <Grid x:Name="OrgPage" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed">
-                <Grid.RowDefinitions>
-                    <RowDefinition Height="30*" MinHeight="120"/>
-                    <RowDefinition Height="Auto"/>
-                    <RowDefinition x:Name="ManagerRow" Height="70*" MinHeight="260"/>
-                </Grid.RowDefinitions>
-                <local:TasksView x:Name="Tasks"/>
-                <GridSplitter x:Name="ManagerSplit" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
-                              Background="{StaticResource Line}" BorderThickness="0,2" BorderBrush="Transparent"/>
-                <ContentControl x:Name="ManagerChat" Grid.Row="2" Focusable="False">
+                <ContentControl x:Name="ManagerChat" Focusable="False">
                     <ContentControl.ContentTemplate>
                         <DataTemplate>
                             <local:SessionView/>
                         </DataTemplate>
                     </ContentControl.ContentTemplate>
                 </ContentControl>
+                <Grid x:Name="TasksOverlay" Visibility="Collapsed">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="1*"/>
+                        <RowDefinition Height="8*"/>
+                        <RowDefinition Height="1*"/>
+                    </Grid.RowDefinitions>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1*"/>
+                        <ColumnDefinition Width="8*"/>
+                        <ColumnDefinition Width="1*"/>
+                    </Grid.ColumnDefinitions>
+                    <Border x:Name="TasksDim" Grid.RowSpan="3" Grid.ColumnSpan="3" Background="#99000000" MouseLeftButtonDown="OnTasksDim"/>
+                    <Border Grid.Row="1" Grid.Column="1" BorderBrush="{StaticResource Line}" BorderThickness="1" CornerRadius="6"
+                            Background="{StaticResource Inset}" ClipToBounds="True">
+                        <local:TasksView x:Name="Tasks"/>
+                    </Border>
+                </Grid>
             </Grid>
             <!-- the sidebar's history row: past sessions, each opened read-only in a tab -->
             <local:HistoryView x:Name="History" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
@@ -103,9 +113,11 @@
                 </StackPanel.Resources>
                 <!-- the one Manager section (organogram + manager chat) has its own button, wherever you are -->
                 <!-- the manager has no tab row: its state dot, context and cache life ride on the pill (UpdateManagerPill) -->
+                <Button x:Name="TasksPill" Content="TASKS" Click="OnTasksPill" Style="{StaticResource CapPill}" Margin="0,0,8,0" VerticalAlignment="Center"
+                        Visibility="Collapsed" ToolTip="the board's task list over the manager chat (Esc closes)"/>
                 <Ellipse x:Name="ManagerDot" Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                 <Button x:Name="ManagerPill" Content="MANAGER" Click="OnManagerPill" Style="{StaticResource CapPill}" Margin="0,0,8,0" VerticalAlignment="Center"
-                        ToolTip="the Manager: the board's task table and the manager chat on one page"/>
+                        ToolTip="the Manager: the manager chat; its TASKS pill opens the board's task list"/>
                 <!-- an update to pull (Updater): a click offers it; while waiting on busy tabs, restart now or cancel -->
                 <Button x:Name="UpdatePill" Content="{Binding Pill}" ToolTip="{Binding Tip}" Click="OnUpdatePill" VerticalAlignment="Center">
                     <Button.Style>

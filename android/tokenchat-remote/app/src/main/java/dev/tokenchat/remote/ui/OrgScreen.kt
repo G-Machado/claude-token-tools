@@ -51,7 +51,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -119,9 +121,10 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subs
     }
 }
 
-/** The one Manager section: the organogram full screen, and the manager's chat sliding in over it from the right on
- *  the "Manager chat" button (Back slides it out). The section bar stays under both, stepping aside while typing.
- *  With no manager tab open it is the organogram alone. The org feed is held open here for both. */
+/** The one Manager section: the manager's chat full screen, its "Tasks" header button opening the board's task list
+ *  as a near-full-height sheet (caret rows; Back or a swipe down closes it). The section bar stays under the chat,
+ *  stepping aside while typing. With no manager tab open it is the task list alone. The org feed is held open here. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, onSection: (Section) -> Unit = {}) {
     val c = LocalTokenColors.current
@@ -131,11 +134,8 @@ fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, 
         store.openOrg()
         onDispose { store.closeOrg() }
     }
-    val manager = org?.manager
-    val tab = manager?.tab
-    var chat by rememberSaveable { mutableStateOf(false) }
-    val open = chat && tab != null
-    BackHandler(open) { chat = false }
+    val tab = org?.manager?.tab
+    var tasks by rememberSaveable { mutableStateOf(false) }
     val imeOpen = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -143,27 +143,23 @@ fun ManagerScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, 
     ) { pad ->
         // inner screens get the space above the bar; consuming the padding keeps their own insets from doubling it
         Box(Modifier.padding(pad).consumeWindowInsets(pad).fillMaxSize()) {
-            OrgScreen(app, onBack, onOpen, subscribe = false)
-            if (tab != null && !open) {
-                ExtendedFloatingActionButton(
-                    onClick = { chat = true },
-                    containerColor = c.card,
-                    icon = { Box(Modifier.size(10.dp).background(dotOf(c, manager.status), CircleShape)) },
-                    text = { Text("Manager chat") },
-                    modifier = Modifier.align(Alignment.BottomEnd).padding(16.dp),
-                )
-            }
-            AnimatedVisibility(open, Modifier.fillMaxSize(),
-                enter = slideInHorizontally(tween(250)) { it }, exit = slideOutHorizontally(tween(250)) { it }) {
-                // the last tab id holds the chat while it slides out after the manager tab closed
-                var last by remember { mutableStateOf(tab) }
-                if (tab != null) last = tab
-                last?.let { t ->
-                    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-                        ChatScreen(app, t, onBack = { chat = false }, title = "Manager")
-                    }
+            if (tab == null) OrgScreen(app, onBack, onOpen, subscribe = false)
+            else ChatScreen(app, tab, onBack = onBack, title = "Manager", actions = {
+                val o = org
+                val yours = o?.tasks?.count { it.needs.isNotEmpty() } ?: 0
+                TextButton(onClick = { tasks = !tasks }) {
+                    Icon(Icons.Filled.List, contentDescription = null, tint = if (yours > 0) c.yellow else c.dim, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (yours > 0) "Tasks · $yours" else "Tasks", color = if (yours > 0) c.yellow else c.dim, fontSize = 13.sp)
                 }
-            }
+            })
+        }
+    }
+    val o = org
+    if (tasks && tab != null && o != null) {
+        ModalBottomSheet(onDismissRequest = { tasks = false }, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            containerColor = MaterialTheme.colorScheme.background) {
+            TaskList(o, Modifier.fillMaxWidth().fillMaxHeight(.92f))
         }
     }
 }
@@ -209,18 +205,22 @@ private fun LoadingCards(c: TokenColors, modifier: Modifier) {
 
 /** Cards depth-first: the manager, each open project with its sessions, then the parked-only projects as pills. Tree
  *  rails join a card to its parent; a session card's tap shows its queued tasks; its open button opens the tab. */
-/** One task table row, two lines for a phone: status and title, then project · owner · age, blockers, what it needs. */
+/** One task table row, two lines for a phone: status and title, then project · owner · age, blockers, what it needs.
+ *  With a brief, plan or summary, a caret at the right of line 1; a tap on the row shows them as labelled text below. */
 @Composable
-private fun BoardTaskRow(t: dev.tokenchat.remote.data.BoardRow, c: TokenColors, modifier: Modifier) {
+private fun BoardTaskRow(t: dev.tokenchat.remote.data.BoardRow, c: TokenColors, open: Boolean, onToggle: () -> Unit, modifier: Modifier) {
     val done = t.state == "completed"
-    val tone = when (t.state) { "plan_review" -> c.yellow; "in_progress" -> c.blue; "ready" -> c.green; "blocked" -> c.orange; else -> c.faint }
-    Column(modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 3.dp)) {
+    val tone = stateTone(c, t.state)
+    val has = t.brief.isNotEmpty() || t.plan.isNotEmpty() || t.summary.isNotEmpty()
+    Column(modifier.fillMaxWidth().then(if (has) Modifier.clickable(onClick = onToggle) else Modifier).padding(horizontal = 4.dp, vertical = 3.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(when (t.state) { "plan_review" -> "plan review"; "in_progress" -> "in progress"; "completed" -> "done"; else -> t.state },
                 fontSize = 11.sp, color = tone, fontWeight = FontWeight.SemiBold,
                 modifier = Modifier.background(tone.copy(alpha = .14f), RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 1.dp))
             Spacer(Modifier.width(8.dp))
-            Text(t.title, fontSize = 13.sp, color = if (done) c.faint else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(t.title, fontSize = 13.sp, color = if (done) c.faint else c.text, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f))
+            if (has) Text(if (open) "▾" else "▸", fontSize = 14.sp, color = c.dim, modifier = Modifier.padding(start = 8.dp, end = 4.dp))
         }
         val meta = listOf(t.project, t.owner, t.age).filter { it.isNotEmpty() }.joinToString(" · ")
         Row {
@@ -228,14 +228,34 @@ private fun BoardTaskRow(t: dev.tokenchat.remote.data.BoardRow, c: TokenColors, 
             if (t.blockedBy.isNotEmpty()) Text("  after ${t.blockedBy}", fontSize = 11.sp, color = c.orange, maxLines = 1, overflow = TextOverflow.Ellipsis)
             if (t.needs.isNotEmpty()) Text("  ${t.needs}", fontSize = 11.sp, color = c.yellow, fontWeight = FontWeight.SemiBold, maxLines = 1)
         }
+        if (open) Column(Modifier.padding(top = 6.dp, bottom = 4.dp)) {
+            listOf("Brief" to t.brief, "Plan" to t.plan, "Summary" to t.summary).filter { it.second.isNotEmpty() }.forEach { (head, text) ->
+                Text(head, fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(top = 4.dp))
+                androidx.compose.foundation.text.selection.SelectionContainer {
+                    Text(text, fontSize = 12.sp, color = c.text, lineHeight = 16.sp)
+                }
+            }
+        }
     }
 }
+
+private fun stateTone(c: TokenColors, state: String): Color = when (state) {
+    "plan_review" -> c.yellow; "in_progress" -> c.blue; "ready" -> c.green; "blocked" -> c.orange; else -> c.faint
+}
+
+/** The sheet's status filter, in board order. */
+private val FilterStates = listOf("in_progress" to "in progress", "plan_review" to "plan review", "ready" to "ready",
+    "blocked" to "blocked", "completed" to "done")
+
+/** States shown: open work by default; held for the app process, so the choice survives the sheet closing. */
+private val ShownStates = mutableStateOf(setOf("in_progress", "plan_review", "ready"))
 
 private fun dotOf(c: TokenColors, status: String): Color = when (status) {
     "running" -> c.green; "waiting" -> c.yellow; "asking" -> c.orange; "done" -> c.blue; "exited" -> c.ghost; else -> c.faint
 }
 
 /** The board's tasks, one two-line row each: open tasks of every project, today's finished ones. */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TaskList(org: dev.tokenchat.remote.data.Msg.Org, modifier: Modifier) {
     val c = LocalTokenColors.current
@@ -247,13 +267,39 @@ private fun TaskList(org: dev.tokenchat.remote.data.Msg.Org, modifier: Modifier)
         }
         return
     }
+    // carets survive a push and a rotation; ids gone from the board just stop matching
+    var expanded by rememberSaveable { mutableStateOf(setOf<String>()) }
     val open = org.tasks.count { it.state != "completed" }
     val yours = org.tasks.count { it.needs.isNotEmpty() }
+    var shown by ShownStates
+    val rows = org.tasks.filter { it.state in shown }
     LazyColumn(modifier, contentPadding = PaddingValues(start = 12.dp, top = 12.dp, end = 12.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
         item(key = "tasks-head") {
             Text("Tasks · $open open · ${org.tasks.size - open} done today" + (if (yours > 0) " · $yours need you" else ""),
                 fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
         }
-        org.tasks.forEach { t -> item(key = "task:" + t.id) { BoardTaskRow(t, c, Modifier.animateItem()) } }
+        item(key = "tasks-filter") {
+            FlowRow(Modifier.padding(start = 4.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                FilterStates.forEach { (state, label) ->
+                    val on = state in shown
+                    val tone = stateTone(c, state)
+                    val n = org.tasks.count { it.state == state }
+                    Text("$label $n", fontSize = 12.sp, color = if (on) tone else c.faint, style = Tnum,
+                        modifier = Modifier.clip(RoundedCornerShape(50))
+                            .background(if (on) tone.copy(alpha = .16f) else Color.Transparent)
+                            .border(1.dp, if (on) tone.copy(alpha = .5f) else c.track, RoundedCornerShape(50))
+                            .clickable { shown = if (on) shown - state else shown + state }
+                            .padding(horizontal = 10.dp, vertical = 4.dp))
+                }
+            }
+        }
+        if (rows.isEmpty()) item(key = "tasks-none") {
+            Text("No tasks in the shown states", fontSize = 12.sp, color = c.faint, modifier = Modifier.padding(start = 4.dp, top = 8.dp))
+        }
+        rows.forEach { t ->
+            item(key = "task:" + t.id) {
+                BoardTaskRow(t, c, t.id in expanded, { expanded = if (t.id in expanded) expanded - t.id else expanded + t.id }, Modifier.animateItem())
+            }
+        }
     }
 }

@@ -9,7 +9,7 @@ public sealed record QueuedTask(string Id, string Project, string Title, string 
 /// <summary>One row of the organogram page's task table (BoardQueue.All): Owner is 'topic:x' shown as x, Updated the board's
 /// 'yyyy-MM-dd HH:mm' stamp, BlockedBy the blockers not yet completed, NeedsUser what the user has to do ("" for nothing).</summary>
 public sealed record BoardTask(string Id, string Project, string Title, string State, string Owner, string Updated,
-    string[] BlockedBy, string NeedsUser);
+    string[] BlockedBy, string NeedsUser, string Brief = "", string Plan = "", string Summary = "");
 
 /// <summary>The board's queued tasks (board/tasks/*.json in ManagerInstance): pending (shown as ready or blocked, as
 /// board.py:149 state() computes it) and plan_review. In-progress and completed tasks are not queued.</summary>
@@ -34,6 +34,54 @@ public static class BoardQueue
             tasks = _tasks;
         }
         return tasks.Where(t => string.Equals(t.Project, project, StringComparison.OrdinalIgnoreCase)).ToList();
+    }
+
+    /// <summary>Raised (on a pool thread, 300 ms after the last write) when a board/tasks/*.json file changes once
+    /// Watch has started; the caches are already dropped, so the next Board/For reads the new state.</summary>
+    public static event Action? Changed;
+
+    static FileSystemWatcher? _watcher;
+    static Timer? _debounce;
+
+    /// <summary>Watch the board folder (default SessionTitle.BoardDir): any create/change/rename/delete of a *.json
+    /// drops both caches and raises Changed, debounced 300 ms (board.py writes via a temp file + rename). Idempotent
+    /// per folder; a missing folder is not watched and returns false.</summary>
+    public static bool Watch(string? dir = null)
+    {
+        dir ??= SessionTitle.BoardDir;
+        lock (Gate)
+        {
+            if (_watcher is not null && string.Equals(_watcher.Path, dir, StringComparison.OrdinalIgnoreCase)) return true;
+            _watcher?.Dispose();
+            _watcher = null;
+            if (!Directory.Exists(dir)) return false;
+            _debounce ??= new Timer(_ => Fire());
+            var w = new FileSystemWatcher(dir, "*.json")
+            {
+                NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size,
+            };
+            FileSystemEventHandler h = (_, _) => Poke();
+            w.Changed += h; w.Created += h; w.Deleted += h;
+            w.Renamed += (_, _) => Poke();
+            w.Error += (_, _) => Poke();
+            w.EnableRaisingEvents = true;
+            _watcher = w;
+            return true;
+        }
+    }
+
+    static void Poke() { lock (Gate) _debounce?.Change(300, Timeout.Infinite); }
+
+    static void Fire()
+    {
+        Invalidate();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Drop both 30 s caches: the next Board/For reads the folder.</summary>
+    public static void Invalidate()
+    {
+        lock (Gate) { _readAt = DateTime.MinValue; _boardAt = DateTime.MinValue; }
     }
 
     static List<BoardTask> _board = [];
@@ -72,7 +120,7 @@ public static class BoardQueue
                     .Where(s => s is { Length: > 0 } && (!all.TryGetValue(s, out var t) || t.Status != "completed")).Select(s => s!).ToArray()
                 : [];
             list.Add(new BoardTask(id, Str(j, "project"), Plain(Str(j, "title")), state, Owner(Str(j, "owner")), updated, deps,
-                state == "plan_review" ? "approve plan" : ""));
+                state == "plan_review" ? "approve plan" : "", Str(j, "brief"), Str(j, "plan"), Str(j, "summary")));
         }
         return list.OrderBy(t => BoardRank(t.State)).ThenByDescending(t => t.Updated, StringComparer.Ordinal)
             .ThenBy(t => t.Id, StringComparer.Ordinal).ToList();

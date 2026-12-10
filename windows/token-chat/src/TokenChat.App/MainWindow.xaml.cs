@@ -91,6 +91,12 @@ public partial class MainWindow : Window
         SessionTab.ShowRequested += t => { if (_tabs.Contains(t)) Select(t); };
         PreviewKeyDown += (_, e) =>
         {
+            if (e.Key == Key.Escape && TasksOverlay.Visibility == Visibility.Visible && _manager.Tab is not null)
+            {
+                ShowTasks(false);
+                e.Handled = true;
+                return;
+            }
             // ctrl+tab as the tab strip had it: the next session of this window, with shift the one before
             if (e.Key != Key.Tab || (Keyboard.Modifiers & ModifierKeys.Control) == 0 || _tabs.Count < 2 || Current is not { } now) return;
             var step = (Keyboard.Modifiers & ModifierKeys.Shift) != 0 ? -1 : 1;
@@ -126,6 +132,7 @@ public partial class MainWindow : Window
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
         OrgPage.Visibility = Visibility.Collapsed;
+        TasksPill.Visibility = Visibility.Collapsed;
         History.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Visible;
         Side.AnalyticsRow.IsChecked = false;
@@ -145,6 +152,7 @@ public partial class MainWindow : Window
         Analytics.Visibility = Visibility.Visible;
         Editor.Visibility = Visibility.Collapsed;
         OrgPage.Visibility = Visibility.Collapsed;
+        TasksPill.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed; // the view has no ground of its own: the chat would show through
         Start.Visibility = Visibility.Collapsed;
         _syncTo = null;
@@ -163,6 +171,7 @@ public partial class MainWindow : Window
         History.Visibility = Visibility.Collapsed;
         Side.HistoryRow.IsChecked = false;
         OrgPage.Visibility = Visibility.Collapsed;
+        TasksPill.Visibility = Visibility.Collapsed;
         Start.Visibility = Visibility.Collapsed;
         Side.AnalyticsRow.IsChecked = false;
         Side.OrgRow.IsChecked = false;
@@ -180,6 +189,7 @@ public partial class MainWindow : Window
         Side.OrgRow.IsChecked = false;
         History.Visibility = Visibility.Visible;
         OrgPage.Visibility = Visibility.Collapsed;
+        TasksPill.Visibility = Visibility.Collapsed;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed;
@@ -289,6 +299,7 @@ public partial class MainWindow : Window
         Side.HistoryRow.IsChecked = false;
         History.Visibility = Visibility.Collapsed;
         OrgPage.Visibility = Visibility.Visible;
+        TasksPill.Visibility = Visibility.Visible;
         Analytics.Visibility = Visibility.Collapsed;
         Editor.Visibility = Visibility.Collapsed;
         Chat.Visibility = Visibility.Collapsed;
@@ -300,25 +311,30 @@ public partial class MainWindow : Window
         DockManager();
     }
 
-    GridLength _managerHeight = new(70, GridUnitType.Star);
+    /// <summary>The board's task pop-up over the manager chat; it cannot close while there is no manager to show.</summary>
+    void ShowTasks(bool show)
+    {
+        if (!show && _manager.Tab is null) return;
+        TasksOverlay.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        TasksDim.Background = _manager.Tab is null ? System.Windows.Media.Brushes.Transparent
+            : new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(0x99, 0, 0, 0));
+    }
 
-    /// <summary>The manager tab into the Manager page's lower row, under the task table (collapsed while there is none). A manager the chat
-    /// was showing (a reopen selected into an empty window, a restore, a handoff's heir) moves here.</summary>
+    void OnTasksPill(object sender, RoutedEventArgs e)
+    {
+        if (OrgPage.Visibility != Visibility.Visible) ShowOrg();
+        ShowTasks(TasksOverlay.Visibility != Visibility.Visible);
+    }
+
+    void OnTasksDim(object sender, System.Windows.Input.MouseButtonEventArgs e) => ShowTasks(false);
+
+    /// <summary>The manager tab into the Manager page (full height). With none, the task pop-up stays open over the empty page.
+    /// A manager the chat was showing (a reopen selected into an empty window, a restore, a handoff's heir) moves here.</summary>
     void DockManager()
     {
         var m = _manager.Tab;
         if (ManagerChat.Content != m) ManagerChat.Content = m;
-        if (m is null)
-        {
-            if (ManagerRow.Height.Value > 0) _managerHeight = ManagerRow.Height;
-            (ManagerRow.MinHeight, ManagerRow.Height) = (0, new GridLength(0));
-            ManagerSplit.Visibility = Visibility.Collapsed;
-        }
-        else
-        {
-            (ManagerRow.MinHeight, ManagerRow.Height) = (260, _managerHeight);
-            ManagerSplit.Visibility = Visibility.Visible;
-        }
+        ShowTasks(m is null || TasksOverlay.Visibility == Visibility.Visible);
         if (m is null || Chat.Content != m) return;
         var shown = Chat.Visibility == Visibility.Visible;
         Chat.Content = _tabs.FirstOrDefault(t => t != m && !t.HandedOff);

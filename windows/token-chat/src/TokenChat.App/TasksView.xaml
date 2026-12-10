@@ -10,8 +10,8 @@
             <RowDefinition/>
         </Grid.RowDefinitions>
         <DockPanel Margin="24,16,24,4">
-            <CheckBox x:Name="DoneBox" DockPanel.Dock="Right" Content="done today" IsChecked="True" Style="{StaticResource TextToggle}"
-                      VerticalAlignment="Bottom" ToolTip="today's finished board tasks"/>
+            <!-- status filter: open work by default (in progress, plan review, ready); blocked and done come back here -->
+            <StackPanel x:Name="Filter" DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Bottom"/>
             <TextBlock Text="tasks" FontSize="15" FontWeight="SemiBold" Foreground="{DynamicResource Text}" VerticalAlignment="Bottom"/>
             <TextBlock x:Name="TaskCount" FontSize="12" Foreground="{DynamicResource Dim}" Margin="14,0,0,1" VerticalAlignment="Bottom"/>
         </DockPanel>

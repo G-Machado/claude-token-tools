@@ -55,6 +55,40 @@ public class BoardQueueTests
         finally { Directory.Delete(dir, true); }
     }
 
+    [Fact]
+    public void All_carries_brief_plan_and_summary()
+    {
+        var dir = Board(
+            ("p-1", """{ "id": "p-1", "project": "P", "title": "t", "status": "in_progress", "updated": "2026-12-10 09:00", "brief": " why ", "plan": "1. a\n2. b", "summary": null }"""));
+        try
+        {
+            var t = Assert.Single(BoardQueue.All(dir, new DateTime(2026, 12, 10, 12, 0, 0)));
+            Assert.Equal("why", t.Brief);
+            Assert.Equal("1. a\n2. b", t.Plan);
+            Assert.Equal("", t.Summary);
+        }
+        finally { Directory.Delete(dir, true); }
+    }
+
+    [Fact]
+    public void Watch_raises_Changed_on_a_task_write()
+    {
+        var dir = Board(("p-1", """{ "id": "p-1", "project": "P", "title": "t", "status": "pending" }"""));
+        using var hit = new ManualResetEventSlim();
+        Action on = () => hit.Set();
+        BoardQueue.Changed += on;
+        try
+        {
+            Assert.True(BoardQueue.Watch(dir));
+            var tmp = Path.Combine(dir, "p-2.json.tmp");
+            File.WriteAllText(tmp, """{ "id": "p-2", "project": "P", "title": "u", "status": "pending" }""");
+            File.Move(tmp, Path.Combine(dir, "p-2.json"));
+            Assert.True(hit.Wait(TimeSpan.FromSeconds(5)), "Changed not raised within 5 s");
+            Assert.False(BoardQueue.Watch(Path.Combine(dir, "missing")));
+        }
+        finally { BoardQueue.Changed -= on; Directory.Delete(dir, true); }
+    }
+
     [Theory]
     [InlineData("2026-12-10 11:58", "2m")]
     [InlineData("2026-12-10 09:00", "3h")]

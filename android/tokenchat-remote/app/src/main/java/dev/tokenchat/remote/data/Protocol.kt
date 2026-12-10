@@ -226,6 +226,8 @@ data class ManagerInfo(val tab: Int?, val state: String, val needs: Boolean, val
 data class BoardRow(
     val id: String, val project: String, val title: String, val state: String, val owner: String, val age: String,
     val blockedBy: String, val needs: String,
+    /** The caret's sections (each cut at 4k by the PC); "" from an older PC, which then shows no caret. */
+    val brief: String = "", val plan: String = "", val summary: String = "",
 )
 
 /** One organogram card (TokenChat.Core OrgNode): kind manager | project | session | parked | more | comment | task.
@@ -317,7 +319,8 @@ sealed interface Msg {
             "org" -> Org(o.str("header") ?: "", o.obj("manager")?.let(OrgNode::parse), o.objs("projects").map(OrgNode::parse),
                 o.objs("tasks").map {
                     BoardRow(it.str("id") ?: "", it.str("project") ?: "", it.str("title") ?: "", it.str("state") ?: "", it.str("owner") ?: "",
-                        it.str("age") ?: "", it.str("blockedBy") ?: "", it.str("needs") ?: "")
+                        it.str("age") ?: "", it.str("blockedBy") ?: "", it.str("needs") ?: "",
+                        it.str("brief") ?: "", it.str("plan") ?: "", it.str("summary") ?: "")
                 })
             "commented" -> Commented(o.str("key") ?: "", o.bool("ok"), o.str("error"))
             "error" -> Error(o.str("text") ?: "", o.int("aid"))

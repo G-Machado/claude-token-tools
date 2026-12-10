@@ -91,7 +91,7 @@ import kotlinx.coroutines.launch
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shared? = null, onIncomingUsed: () -> Unit = {}, onSwitch: (Int) -> Unit = {},
-    title: String? = null) {
+    title: String? = null, actions: @Composable androidx.compose.foundation.layout.RowScope.() -> Unit = {}) {
     val c = LocalTokenColors.current
     val store = app.store
     LaunchedEffect(tabId) { store.select(tabId) }
@@ -177,7 +177,7 @@ fun ChatScreen(app: TokenChatApp, tabId: Int, onBack: () -> Unit, incoming: Shar
                         }
                     }
                 },
-                actions = { if (conn !is ConnState.Live) ConnectionPill(conn, Modifier.padding(end = 8.dp)) },
+                actions = { actions(); if (conn !is ConnState.Live) ConnectionPill(conn, Modifier.padding(end = 8.dp)) },
             )
             dev.tokenchat.remote.ui.components.SessionStrip(app, tabId, onSwitch)
           }
