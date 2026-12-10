@@ -72,34 +72,4 @@ public class BoardQueueTests
     [InlineData("plain", "plain")]
     public void Plain_drops_the_topic_tag(string title, string expected) => Assert.Equal(expected, BoardQueue.Plain(title));
 
-    static QueuedTask T(int i) => new("t-" + i, "proj", "task " + i, "ready", "");
-
-    [Fact]
-    public void Open_session_card_gets_five_rows_and_n_more_under_it_before_its_delegates()
-    {
-        var t = OrgModel.Build([new OrgSession("a", "a", @"C:\x\proj"), new OrgSession("b", "b", @"C:\x\proj", ParentSid: "a")], [], new OrgTotals());
-        OrgModel.Queue(t, new HashSet<string> { "S:a" }, p => p == "proj" ? [.. Enumerable.Range(1, 7).Select(T)] : []);
-        var a = t.Projects[0].Children[0];
-        Assert.Equal(["task 1", "task 2", "task 3", "task 4", "task 5", "2 more", "b"], a.Children.Select(c => c.Title));
-        Assert.All(a.Children.Take(6), c => Assert.Equal(OrgKind.Task, c.Kind));
-        Assert.Null(a.Children[5].Task);
-        Assert.Equal(a.Depth + 1, a.Children[0].Depth);
-
-        // rows sit tight under the card, without connector lines; the delegate keeps its line
-        var p = OrgLayout.Place(t);
-        var card = p.Boxes.Single(b => b.Node == a).Rect;
-        var first = p.Boxes.Single(b => b.Node == a.Children[0]).Rect;
-        Assert.Equal(card.Bottom + OrgLayout.TaskGap, first.Y);
-        Assert.DoesNotContain(p.Lines, l => l.To.Kind == OrgKind.Task);
-        Assert.Contains(p.Lines, l => l.To.Title == "b");
-    }
-
-    [Fact]
-    public void Open_card_with_nothing_queued_says_so_and_closed_cards_get_nothing()
-    {
-        var t = OrgModel.Build([new OrgSession("a", "a", @"C:\x\proj"), new OrgSession("c", "c", @"C:\x\proj")], [], new OrgTotals());
-        OrgModel.Queue(t, new HashSet<string> { "S:a" }, _ => []);
-        Assert.Equal(["nothing queued"], t.Projects[0].Children[0].Children.Select(c => c.Title));
-        Assert.Empty(t.Projects[0].Children[1].Children);
-    }
 }

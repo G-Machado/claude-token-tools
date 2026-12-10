@@ -57,8 +57,6 @@ public partial class MainWindow : Window
         Closed += (_, _) => _manager.Stop();
         // one manager, docked on the organogram page only: never the chat's tab as well
         _manager.TabChanged += DockManager;
-        // a card click types nothing into the manager's chat (user 2026-12-10, reversing 12-09's topic line)
-        Org.CanTalk = () => _manager.Tab is not null;
         _sidebar.Refreshed += SyncSidebar;
         _sidebar.Refreshed += UpdateManagerPill;
         Side.List.ItemsSource = _sidebar.Items;
@@ -82,10 +80,7 @@ public partial class MainWindow : Window
         Side.ShowHistory += ShowHistory;
         History.Open += OpenPast;
         SessionTab.ResumeAsNew += ResumePast;
-        Org.Bind(_sidebar);
-        Org.SelectTab += Select;
-        Org.Unpark += Unpark;
-        Org.ShowParked += () => Side.ParkedBox.IsChecked = true;
+        Tasks.Bind(_sidebar);
         Side.OpenEditor += ShowEditor;
         Side.CloseSession += t =>
         {
@@ -260,8 +255,10 @@ public partial class MainWindow : Window
         {
             ManagerPill.Content = "MANAGER";
             ManagerPill.ClearValue(ForegroundProperty);
-            ManagerPill.ToolTip = "the Manager: organogram and manager chat on one page (no manager tab open)";
+            ManagerPill.ToolTip = "the Manager: the board's task table and the manager chat (no manager tab open)";
             ManagerDot.Visibility = Visibility.Collapsed;
+            Side.OrgRow.Content = "Manager";
+            Side.OrgRow.ClearValue(ForegroundProperty);
             return;
         }
         var badge = ManagerTab.Badge(ctx, cache);
@@ -270,7 +267,11 @@ public partial class MainWindow : Window
         else ManagerPill.ClearValue(ForegroundProperty);
         ManagerPill.ToolTip = $"the Manager ({tab.DisplayTitle}): {(needs ? "waiting on you" : tab.State)}"
             + (ctx > 0 ? $" · context {ctx:0}k" : "") + (cache >= 0 ? $" · cache {cache} min left" : "")
-            + " · click: organogram and its chat";
+            + " · click: the task table and its chat";
+        // the manager on top of the sidebar: its row says the same as the pill
+        Side.OrgRow.Content = "Manager" + (needs ? " · needs you" : tab.State == "working" ? " · working" : "") + (badge.Length > 0 ? "   " + badge : "");
+        if (needs) Side.OrgRow.SetResourceReference(ForegroundProperty, "Yellow");
+        else Side.OrgRow.SetResourceReference(ForegroundProperty, "Text");
         ManagerDot.Visibility = Visibility.Visible;
         ManagerDot.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, needs ? "Yellow" : tab.State switch
         {
@@ -299,9 +300,9 @@ public partial class MainWindow : Window
         DockManager();
     }
 
-    GridLength _managerWidth = new(65, GridUnitType.Star);
+    GridLength _managerHeight = new(70, GridUnitType.Star);
 
-    /// <summary>The manager tab into the organogram's right column (collapsed while there is none). A manager the chat
+    /// <summary>The manager tab into the Manager page's lower row, under the task table (collapsed while there is none). A manager the chat
     /// was showing (a reopen selected into an empty window, a restore, a handoff's heir) moves here.</summary>
     void DockManager()
     {
@@ -309,13 +310,13 @@ public partial class MainWindow : Window
         if (ManagerChat.Content != m) ManagerChat.Content = m;
         if (m is null)
         {
-            if (ManagerColumn.Width.Value > 0) _managerWidth = ManagerColumn.Width;
-            (ManagerColumn.MinWidth, ManagerColumn.Width) = (0, new GridLength(0));
+            if (ManagerRow.Height.Value > 0) _managerHeight = ManagerRow.Height;
+            (ManagerRow.MinHeight, ManagerRow.Height) = (0, new GridLength(0));
             ManagerSplit.Visibility = Visibility.Collapsed;
         }
         else
         {
-            (ManagerColumn.MinWidth, ManagerColumn.Width) = (300, _managerWidth);
+            (ManagerRow.MinHeight, ManagerRow.Height) = (260, _managerHeight);
             ManagerSplit.Visibility = Visibility.Visible;
         }
         if (m is null || Chat.Content != m) return;

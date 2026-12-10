@@ -154,18 +154,26 @@ data class SideFigures(
     val clock: String? = null, val clockColor: String? = null, val parked: Boolean = false,
 )
 
+/** A board task under a project group: a queued one (plan_review | ready | blocked) or one finished today (completed). */
+data class TaskBrief(val id: String, val title: String, val state: String)
+
 sealed interface SideRow {
-    data class Header(val name: String, val color: String?, val count: Int, val folded: Boolean, val state: String?) : SideRow
+    /** [queued] the project's queued board tasks, [done] today's finished ones (the PC's organogram rows, now in the list). */
+    data class Header(val name: String, val color: String?, val count: Int, val folded: Boolean, val state: String?,
+        val queued: List<TaskBrief> = emptyList(), val done: List<TaskBrief> = emptyList()) : SideRow
     data class Session(
         val tab: Int?, val name: String, val project: String?, val color: String?, val state: String?, val depth: Int,
         val here: Boolean, val row: SideFigures?,
         /** A master session; a delegate's state ("running", "reported", …); null for neither. */
         val master: Boolean = false, val delegate: String? = null,
+        /** The manager's words for a worker tab (tabs.json): "task · status · doing", and what it needs from the user. */
+        val task: String? = null, val needs: String? = null,
     ) : SideRow
 
     companion object {
         fun parse(o: JsonObject): SideRow =
-            if (o.bool("h")) Header(o.str("name") ?: "", o.str("color"), o.int("count") ?: 0, o.bool("folded"), o.str("state"))
+            if (o.bool("h")) Header(o.str("name") ?: "", o.str("color"), o.int("count") ?: 0, o.bool("folded"), o.str("state"),
+                o.objs("queued").map(::brief), o.objs("done").map(::brief))
             else Session(
                 o.int("tab"), o.str("name") ?: "", o.str("project"), o.str("color"), o.str("state"), o.int("depth") ?: 0,
                 o.bool("here"),
@@ -173,8 +181,10 @@ sealed interface SideRow {
                     SideFigures(it.str("ctx"), it.str("spend"), it.str("model"), it.str("effort"), it.bool("cold"), it.dbl("spendFill"), it,
                         it.str("ctxC"), it.str("spendC"), it.str("effortC"), it.str("clock"), it.str("clockC"), it.bool("parked"))
                 },
-                o.bool("master"), o.str("delegate"),
+                o.bool("master"), o.str("delegate"), o.str("task"), o.str("needs"),
             )
+
+        private fun brief(o: JsonObject) = TaskBrief(o.str("id") ?: "", o.str("title") ?: "", o.str("state") ?: "")
     }
 }
 

@@ -815,53 +815,6 @@
             </StackPanel>
         </Border>
 
-        <!-- the manager tab: its worker tabs from manager/tabs.json (the manager's words) with live state; the header folds them -->
-        <Border Background="{StaticResource Inset}" BorderBrush="{StaticResource Line}" BorderThickness="0,0,0,1"
-                Padding="20,5,14,5" Visibility="{Binding HasWorkers, Converter={StaticResource Shown}}">
-            <StackPanel>
-                <TextBlock Cursor="Hand" FontSize="11" Foreground="{StaticResource Dim}" MouseLeftButtonUp="OnFoldWorkers"
-                           ToolTip="fold the tabs"><Run x:Name="WorkersGlyph" Text="▾ "/><Run Text="TABS" FontWeight="Bold"/><Run
-                           Text="  "/><Run Text="{Binding WorkersAge, Mode=OneWay}" Foreground="{StaticResource Faint}"/></TextBlock>
-                <ItemsControl x:Name="WorkerRows" ItemsSource="{Binding Workers}" Focusable="False" Margin="0,3,0,0">
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate>
-                            <Grid Margin="0,2">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="2*" MinWidth="140"/>
-                                    <ColumnDefinition Width="3*"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                    <ColumnDefinition Width="Auto"/>
-                                </Grid.ColumnDefinitions>
-                                <TextBlock VerticalAlignment="Center" TextTrimming="CharacterEllipsis" FontSize="12"
-                                           ToolTip="{Binding Task, Mode=OneTime}"><Run Text="{Binding Name, Mode=OneTime}" FontWeight="SemiBold"/><Run
-                                           Text="  "/><Run Text="{Binding Project, Mode=OneTime}" FontSize="10.5" Foreground="{StaticResource Faint}"/></TextBlock>
-                                <StackPanel Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center">
-                                    <TextBlock Text="{Binding Doing, Mode=OneTime}" FontSize="11.5" Foreground="{StaticResource Dim}"
-                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding Doing, Mode=OneTime}"/>
-                                    <TextBlock x:Name="Needs" FontSize="11.5" Foreground="{StaticResource Yellow}" TextWrapping="Wrap"
-                                               Visibility="Collapsed"><Run Text="needs you: "/><Run Text="{Binding NeedsUser, Mode=OneTime}"/></TextBlock>
-                                </StackPanel>
-                                <TextBlock Grid.Column="2" Text="{Binding Meta, Mode=OneTime}" FontSize="11" Foreground="{StaticResource Dim}"
-                                           VerticalAlignment="Center" Margin="10,0,0,0"/>
-                                <TextBlock Grid.Column="3" Text="{Binding Ctx, Mode=OneTime}" Style="{StaticResource Fig}" Foreground="{StaticResource Faint}"
-                                           FontSize="11" VerticalAlignment="Center" Margin="10,0,0,0" MinWidth="34" TextAlignment="Right"/>
-                                <Button x:Name="OpenWorker" Grid.Column="4" Content="open" Style="{StaticResource Quiet}" Click="OnOpenWorker"
-                                        Margin="10,0,0,0" ToolTip="go to its tab" VerticalAlignment="Center"/>
-                            </Grid>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding HasNeeds, Mode=OneTime}" Value="True">
-                                    <Setter TargetName="Needs" Property="Visibility" Value="Visible"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding CanOpen, Mode=OneTime}" Value="False">
-                                    <Setter TargetName="OpenWorker" Property="Visibility" Value="Hidden"/>
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
-                </ItemsControl>
-            </StackPanel>
-        </Border>
         </StackPanel>
 
         <ItemsControl x:Name="Transcript" Grid.Row="1" ItemsSource="{Binding Items}" Padding="20,10,14,10"

@@ -50,18 +50,18 @@
             <local:AnalyticsView x:Name="Analytics" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
             <!-- a Unity session's Editor: scene image, hierarchy, inspector (the row's glyph) -->
             <local:EditorView x:Name="Editor" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed"/>
-            <!-- the sidebar's organogram row: projects, masters, delegates and the manager on one page -->
-            <!-- with the one manager docked on its right, the larger share (65/35): a card click focuses that chat on the card -->
+            <!-- the Manager page (the sidebar's Manager row, the MANAGER pill): the board's task table on top, the one manager's
+                 chat below it (the tabs, their tasks and the queued ones are the sidebar's rows, which replaced the organogram) -->
             <Grid x:Name="OrgPage" Grid.Column="2" Margin="0,35,0,0" Visibility="Collapsed">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="35*" MinWidth="260"/>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition x:Name="ManagerColumn" Width="65*" MinWidth="300"/>
-                </Grid.ColumnDefinitions>
-                <local:OrgView x:Name="Org"/>
-                <GridSplitter x:Name="ManagerSplit" Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
-                              Background="{StaticResource Line}" BorderThickness="2,0" BorderBrush="Transparent"/>
-                <ContentControl x:Name="ManagerChat" Grid.Column="2" Focusable="False">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="30*" MinHeight="120"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="ManagerRow" Height="70*" MinHeight="260"/>
+                </Grid.RowDefinitions>
+                <local:TasksView x:Name="Tasks"/>
+                <GridSplitter x:Name="ManagerSplit" Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Stretch"
+                              Background="{StaticResource Line}" BorderThickness="0,2" BorderBrush="Transparent"/>
+                <ContentControl x:Name="ManagerChat" Grid.Row="2" Focusable="False">
                     <ContentControl.ContentTemplate>
                         <DataTemplate>
                             <local:SessionView/>
@@ -105,7 +105,7 @@
                 <!-- the manager has no tab row: its state dot, context and cache life ride on the pill (UpdateManagerPill) -->
                 <Ellipse x:Name="ManagerDot" Width="7" Height="7" Margin="0,0,5,0" VerticalAlignment="Center" Visibility="Collapsed"/>
                 <Button x:Name="ManagerPill" Content="MANAGER" Click="OnManagerPill" Style="{StaticResource CapPill}" Margin="0,0,8,0" VerticalAlignment="Center"
-                        ToolTip="the Manager: organogram and manager chat on one page"/>
+                        ToolTip="the Manager: the board's task table and the manager chat on one page"/>
                 <!-- an update to pull (Updater): a click offers it; while waiting on busy tabs, restart now or cancel -->
                 <Button x:Name="UpdatePill" Content="{Binding Pill}" ToolTip="{Binding Tip}" Click="OnUpdatePill" VerticalAlignment="Center">
                     <Button.Style>

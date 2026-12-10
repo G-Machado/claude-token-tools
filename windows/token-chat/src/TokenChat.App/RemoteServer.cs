@@ -337,20 +337,6 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 (c.Org, c.LastOrg) = (null, null);
                 c.Peek.Clear();
                 return;
-            // a tap on a session card: its queued board tasks shown under it, or hidden again
-            case "org-queue" when (string?)op["key"] is { Length: > 0 } peek:
-                if (!c.Peek.Remove(peek)) c.Peek.Add(peek);
-                if (c.Org is not null) PushOrg(c);
-                return;
-            // a comment on an organogram card, by its key: a note in the manager's inbox, as the desktop's box writes
-            case "comment" when Side is { } side && (string?)op["key"] is { } key && ((string?)op["text"])?.Trim() is { Length: > 0 } text:
-                var card = side.Org(liveOnly: true).Tree is var tree && tree.Manager is { } m && m.Key == key ? m
-                    : tree.Projects.SelectMany(OrgModel.All).FirstOrDefault(n => n.CanComment && string.Equals(n.Key, key, StringComparison.OrdinalIgnoreCase));
-                var ok = card is not null && side.Comment(card, text);
-                c.Send(new JsonObject { ["type"] = "commented", ["key"] = key, ["ok"] = ok,
-                    ["error"] = ok ? null : card is null ? "that card is gone" : "no manager inbox, or it could not be written" });
-                if (c.Org is not null) PushOrg(c);
-                return;
             // the phone's limit alert: switch to another signed-in plan account, as a header click does
             case "swap" when (string?)op["n"] is { } n:
                 if (Side?.Usage.Accounts.FirstOrDefault(a => a.N == n) is not { Active: false })
@@ -476,24 +462,20 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
     void PushOrg(Client c)
     {
         if (Side is null || c.Org is null) return;
-        var (tree, tabs) = Side.Org(c.Org, liveOnly: true, queued: c.Peek); // the phone shows live tabs only, as the desktop does
-        JsonObject Node(OrgNode n) => new()
+        // the organogram moved into the sidebar rows (SideRows: task line, needs, queued and done tasks per project); the
+        // Manager section keeps the manager card (for its chat) and the board's task table. "projects" stays, empty.
+        JsonObject? manager = Side.Manager() is var (mt, _, _, needs) ? new JsonObject
         {
-            ["key"] = n.Key, ["kind"] = n.Kind.ToString().ToLowerInvariant(), ["title"] = n.Title, ["sub"] = n.Sub,
-            ["status"] = n.Status.ToString().ToLowerInvariant(), ["accent"] = n.Accent.ToString().ToLowerInvariant(),
-            ["dim"] = n.Dim, ["depth"] = n.Depth, ["canComment"] = n.CanComment, ["read"] = n.ReadComments.Count,
-            ["expanded"] = c.Org.Contains(n.Key), ["waits"] = n.WaitsBelow,
-            ["tab"] = n.Session is { } s && tabs.TryGetValue(s.Sid, out var t) ? TabId(t) : null,
-            ["at"] = n.Comment?.At.ToString("HH:mm"), ["text"] = n.Comment?.Text, ["state"] = n.Task?.State,
-            ["queued"] = c.Peek.Contains(n.Key),
-            ["children"] = new JsonArray([.. n.Children.Select(k => (JsonNode)Node(k))]),
-        };
+            ["key"] = "manager", ["kind"] = "manager", ["title"] = mt.DisplayTitle, ["sub"] = "",
+            ["status"] = needs ? "waiting" : mt.State == "working" ? "running" : mt.Exited ? "exited" : "idle",
+            ["accent"] = needs ? "yellow" : "green", ["tab"] = TabId(mt), ["children"] = new JsonArray(),
+        } : null;
         var msg = new JsonObject
         {
-            ["type"] = "org", ["header"] = tree.Header,
-            ["manager"] = tree.Manager is { } m ? Node(m) : null,
-            ["projects"] = new JsonArray([.. tree.Projects.Select(p => (JsonNode)Node(p))]),
-            // the task table above the organogram (BoardQueue.Board): open tasks of every project, today's finished ones
+            ["type"] = "org", ["header"] = "",
+            ["manager"] = manager,
+            ["projects"] = new JsonArray(),
+            // the Manager section's task table (BoardQueue.Board): open tasks of every project, today's finished ones
             ["tasks"] = new JsonArray([.. BoardQueue.Board().Select(t => (JsonNode)new JsonObject
             {
                 ["id"] = t.Id, ["project"] = t.Project, ["title"] = t.Title, ["state"] = t.State, ["owner"] = t.Owner,
@@ -521,8 +503,14 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         {
             if (it.IsHeader)
             {
+                // a project group's board tasks: queued ones and today's finished ones; the app folds them under the group
+                var queued = it.Named ? [] : BoardQueue.For(it.Name);
+                var done = it.Named ? [] : BoardQueue.Board().Where(b => b.State == "completed" && string.Equals(b.Project, it.Name, StringComparison.OrdinalIgnoreCase));
+                static JsonNode Brief(string id, string title, string state) => new JsonObject { ["id"] = id, ["title"] = title, ["state"] = state };
                 list.Add(new JsonObject { ["h"] = true, ["name"] = it.Name, ["color"] = Hex(it.ProjectBrush), ["count"] = it.Count,
-                                          ["folded"] = it.Folded, ["state"] = it.State });
+                                          ["folded"] = it.Folded, ["state"] = it.State,
+                                          ["queued"] = new JsonArray([.. queued.Select(q => Brief(q.Id, q.Title, q.State))]),
+                                          ["done"] = new JsonArray([.. done.Select(b => Brief(b.Id, b.Title, b.State))]) });
                 continue;
             }
             var o = new JsonObject
@@ -531,6 +519,8 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 ["project"] = it.Project, ["color"] = Hex(it.ProjectBrush), ["state"] = it.State, ["depth"] = it.Depth,
                 ["master"] = it.IsMaster, ["masterSummary"] = it.MasterSummary, ["delegate"] = it.DelegateState,
                 ["reported"] = it.Reported, ["children"] = it.HasChildren ? it.ChildLabel : null, ["unity"] = it.UnityRoot,
+                // the manager's words for a worker tab (tabs.json): board task · status · doing, and what it needs from you
+                ["task"] = it.HasTask ? it.TaskLine : null, ["needs"] = it.HasNeeds ? it.NeedsUser : null,
             };
             if (it.Row is { } r)
                 o["row"] = new JsonObject

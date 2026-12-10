@@ -65,6 +65,23 @@ public sealed class SidebarItem(object key) : INotifyPropertyChanged
     public string MasterSummary { get; private set; } = "";
     public string DelegateState { get; private set; } = "";
 
+    /// <summary>The manager's tabs.json row for this tab (ManagerHost's merge), or null: its board task, the board's
+    /// status and what the manager says it is doing, on line 2; what it needs from the user in yellow below.</summary>
+    public WorkerItem? Worker { get; private set; }
+    public string TaskLine => Worker is not { } w ? "" : string.Join(" · ", new[] { w.Task, w.Status.Replace('_', ' '), w.Doing }.Where(x => x.Length > 0));
+    public bool HasTask => TaskLine.Length > 0;
+    public string NeedsUser => Worker?.NeedsUser ?? "";
+    public bool HasNeeds => NeedsUser.Length > 0;
+    /// <summary>The last row of a project group carries that project's queued board tasks (while its header's chip is
+    /// open) and, with "done" on, today's finished ones: the organogram's rows under the tab card that owns the project.</summary>
+    public IReadOnlyList<TaskRow> Tasks { get; private set; } = [];
+    public bool HasTasks => Tasks.Count > 0;
+    /// <summary>A header: how many board tasks are queued for its project, and whether their rows are shown.</summary>
+    public int Queued { get; private set; }
+    public bool HasQueued => Queued > 0;
+    public string QueuedLabel => (QueueOpen ? "▾ " : "▸ ") + Queued + " queued";
+    public bool QueueOpen { get; private set; }
+
     public event PropertyChangedEventHandler? PropertyChanged;
 
     internal static string Str(JsonObject? o, string k) => o?[k] is JsonValue v && v.TryGetValue(out string? s) ? s : "";
@@ -75,8 +92,10 @@ public sealed class SidebarItem(object key) : INotifyPropertyChanged
 
     internal void Set(string name, string project, Brush? brush, string state, FooterRow? row, JsonObject? session, string group,
         int depth = 0, int children = 0, bool childrenFolded = false, bool reported = false,
-        bool master = false, string masterSummary = "", string delegateState = "", bool manager = false)
+        bool master = false, string masterSummary = "", string delegateState = "", bool manager = false, WorkerItem? worker = null,
+        IReadOnlyList<TaskRow>? tasks = null)
     {
+        (Worker, Tasks) = (worker, tasks ?? []);
         (Name, Project, ProjectBrush, State, Row, Session, Group) = (name, project, brush, state, row, session, group);
         (Depth, Children, ChildrenFolded, Reported) = (depth, children, childrenFolded, reported);
         (IsMaster, MasterSummary, DelegateState, IsManager) = (master, masterSummary, delegateState, manager);
@@ -85,11 +104,18 @@ public sealed class SidebarItem(object key) : INotifyPropertyChanged
 
     /// <summary>State is "waiting" only while folded with a session inside waiting, else "": the row's storyboards key
     /// on State and a header has no dot to animate.</summary>
-    internal void SetHeader(string name, Brush? brush, string state, int count, bool folded)
+    internal void SetHeader(string name, Brush? brush, string state, int count, bool folded, int queued = 0, bool queueOpen = false)
     {
-        (Name, ProjectBrush, State, Count, Folded) = (name, brush, state, count, folded);
+        (Name, ProjectBrush, State, Count, Folded, Queued, QueueOpen) = (name, brush, state, count, folded, queued, queueOpen);
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(null));
     }
+}
+
+/// <summary>A board task under a project's last row: a queued one (plan review, ready, blocked) or one finished today.</summary>
+public sealed record TaskRow(string Id, string Title, string State)
+{
+    public bool Done => State == "completed";
+    public string Label => State switch { "plan_review" => "plan review", "completed" => "done today", var x => x.Replace('_', ' ') };
 }
 
 /// <summary>A header row's key: a SessionGroups id, "#name" or "P:" and the project key.</summary>
@@ -106,6 +132,11 @@ public sealed class Sidebar
     readonly HashSet<string> _reported = new(StringComparer.OrdinalIgnoreCase);
 
     public ObservableCollection<SidebarItem> Items { get; } = [];
+    /// <summary>Group ids whose queued board tasks are shown (the header's "n queued" chip); this run only.</summary>
+    readonly HashSet<string> _queueOpen = new(StringComparer.OrdinalIgnoreCase);
+    /// <summary>The list header's "done" toggle: today's finished board tasks under their project's rows.</summary>
+    public bool ShowDone { get => _showDone; set { _showDone = value; Schedule(); } }
+    bool _showDone;
     public UsageHeader Usage { get; } = new();
     /// <summary>Every project's checkpoints, newest first; replaced whole by RefreshParkedAsync.</summary>
     public ObservableCollection<Checkpoint> Parked { get; } = [];
@@ -159,7 +190,8 @@ public sealed class Sidebar
     {
         if (e.PropertyName is nameof(SessionTab.Row) or nameof(SessionTab.State) or nameof(SessionTab.Waiting)
             or nameof(SessionTab.IsMaster) or nameof(SessionTab.MasterSummary) or nameof(SessionTab.DelegateState)
-            or nameof(SessionTab.HandedFrom) or nameof(SessionTab.DisplayTitle) or nameof(SessionTab.IsManager)) Schedule();
+            or nameof(SessionTab.HandedFrom) or nameof(SessionTab.DisplayTitle) or nameof(SessionTab.IsManager)
+            or nameof(SessionTab.Workers)) Schedule();
     }
 
     /// <summary>Every tab sets its Row on its own clock and the feed lands on a pool thread: one rebuild per burst.</summary>
@@ -187,6 +219,12 @@ public sealed class Sidebar
         // the manager has no row: it lives on the MANAGER pill and the organogram page (user 2026-12-10). A tab whose
         // parent is the manager is a root of its own group; the rest keep their order.
         bool Root(SessionTab t) => !t.IsManager && (!parents.TryGetValue(t, out var p) || p.IsManager);
+        // the manager's words for each worker tab (manager/tabs.json via ManagerHost), keyed by the tab itself
+        var workers = new Dictionary<SessionTab, WorkerItem>(ReferenceEqualityComparer.Instance);
+        if (_tabs.FirstOrDefault(t => t.IsManager && !t.HandedOff) is { } mgr)
+            foreach (var w in mgr.Workers)
+                if (w.Tab is { } wt) workers.TryAdd(wt, w);
+        var board = _showDone ? BoardQueue.Board() : [];
         foreach (var g in _tabs.Where(Root).GroupBy(GroupOf))
         {
             var first = g.First();
@@ -196,9 +234,23 @@ public sealed class Sidebar
             var all = g.SelectMany(t => Below(t).Prepend(t)).ToList();
             var waits = folded && all.Any(t => t.Waiting);
             var count = all.Count;
-            want.Add((new GroupKey(g.Key), i => i.SetHeader(name, named ? null : first.ProjectBrush, waits ? "waiting" : "", count, folded)));
+            // a project group's board tasks: queued ones behind the header's chip, today's finished ones with "done" on
+            var project = named ? "" : name;
+            var queued = project.Length > 0 ? BoardQueue.For(project) : [];
+            var open = _queueOpen.Contains(g.Key);
+            var rows = (open ? queued.Select(q => new TaskRow(q.Id, q.Title, q.State)) : [])
+                .Concat(board.Where(b => b.State == "completed" && project.Length > 0 && string.Equals(b.Project, project, StringComparison.OrdinalIgnoreCase))
+                    .Select(b => new TaskRow(b.Id, b.Title, b.State))).ToList();
+            want.Add((new GroupKey(g.Key), i => i.SetHeader(name, named ? null : first.ProjectBrush, waits ? "waiting" : "", count, folded,
+                queued.Count, open)));
             if (folded) continue;
             foreach (var t in g) Emit(t, 0);
+            if (rows.Count > 0 && want[^1].Key is SessionTab)
+            {
+                var (lastKey, lastSet) = want[^1];
+                want[^1] = (lastKey, i => { lastSet(i); i.Set(i.Name, i.Project, i.ProjectBrush, i.State, i.Row, i.Session, i.Group, i.Depth,
+                    i.Children, i.ChildrenFolded, i.Reported, i.IsMaster, i.MasterSummary, i.DelegateState, i.IsManager, i.Worker, rows); });
+            }
 
             void Emit(SessionTab t, int depth)
             {
@@ -211,11 +263,11 @@ public sealed class Sidebar
                 // folded, the parent goes yellow while a delegate under it waits, as a folded group's header does; a card
                 // that went up to the master is the master's to answer, not the user's
                 bool Yours(SessionTab c) => c.Waiting && !c.AsksMaster;
-                var waiting = Yours(t) || (shut && Below(t).Any(Yours));
+                var waiting = Yours(t) || (shut && Below(t).Any(Yours)) || workers.TryGetValue(t, out var wk) && wk.HasNeeds;
                 var reported = t.SessionId is { } rs && _reported.Contains(rs);
                 want.Add((t, i => i.Set(nick, named ? t.Title : "", t.ProjectBrush,
                     waiting ? "waiting" : t.State, t.Row, s, named ? name : "", depth, children.Count, shut, reported,
-                    t.IsMaster, t.MasterSummary, t.DelegateState, t.IsManager)));
+                    t.IsMaster, t.MasterSummary, t.DelegateState, t.IsManager, workers.GetValueOrDefault(t))));
                 if (!shut) foreach (var c in children) Emit(c, depth + 1);
             }
         }
@@ -321,6 +373,12 @@ public sealed class Sidebar
     public void Rename(string from, string to) { Groups.Rename(from, to); Save(); }
     public void Ungroup(string name) { Groups.Ungroup(name); Save(); }
 
+    public void ToggleQueue(string id)
+    {
+        if (!_queueOpen.Remove(id)) _queueOpen.Add(id);
+        Schedule();
+    }
+
     public void Toggle(string id)
     {
         if (!Groups.Folded.Remove(id)) Groups.Folded.Add(id);
@@ -382,65 +440,5 @@ public sealed class Sidebar
         var age = feed is null ? 0 : (int)Math.Floor((DateTimeOffset.UtcNow - feed.Generated).TotalMinutes);
         var cache = s?["cache_left_min"] is null ? -1 : Math.Max(0, (int)SidebarItem.Num(s, "cache_left_min") - age);
         return (m, SidebarItem.Num(s, "context_k"), cache, m.Waiting && !m.AsksMaster);
-    }
-
-    /// <summary>The organogram's inputs: this window's tabs with the feed's numbers, the parked strands and the manager's
-    /// inbox. Keyed back to the tabs so a click can select one; a tab with no session id yet gets a stand-in key.</summary>
-    /// <param name="liveOnly">The desktop page beside the docked manager: open tabs only, no closed ones, no parked strands.</param>
-    /// <param name="queued">Session card keys whose queued board tasks show as rows under them (BoardQueue).</param>
-    public (OrgTree Tree, IReadOnlyDictionary<string, SessionTab> Tabs) Org(IReadOnlySet<string>? expanded = null, bool liveOnly = false,
-        IReadOnlySet<string>? queued = null)
-    {
-        var feed = SessionTab.Feed.Value.Snapshot;
-        var parents = ParentTabs();
-        var tabs = new Dictionary<string, SessionTab>(StringComparer.OrdinalIgnoreCase);
-        static string Id(SessionTab t) => t.SessionId ?? "tab-" + System.Runtime.CompilerServices.RuntimeHelpers.GetHashCode(t);
-        var age = feed is null ? 0 : (int)Math.Floor((DateTimeOffset.UtcNow - feed.Generated).TotalMinutes);
-        var sessions = new List<OrgSession>();
-        foreach (var t in _tabs)
-        {
-            // every organogram shows open tabs only; liveOnly also leaves out the parked strands
-            if (t.Exited || t.HandedOff || t.IsReplay) continue;
-            JsonObject? s = null;
-            if (t.SessionId is { } sid) feed?.Sessions.TryGetValue(sid, out s);
-            var nick = t.DisplayTitle;
-            var cost = s?["cost"] as JsonObject;
-            var id = Id(t);
-            tabs[id] = t;
-            sessions.Add(new OrgSession(id, nick, t.Options.WorkingDirectory,
-                parents.TryGetValue(t, out var p) ? Id(p) : null, t.IsManager, t.IsMaster, t.IsLive,
-                OrgModel.StatusOf(t.State, t.Waiting, t.AsksMaster, t.DelegateState, t.Exited), SidebarItem.Num(s, "context_k"),
-                s?["cache_left_min"] is null ? -1 : Math.Max(0, (int)SidebarItem.Num(s, "cache_left_min") - age),
-                SidebarItem.Num(cost, "total"), SidebarItem.Num(cost, "usd")));
-        }
-        var parked = liveOnly ? new List<OrgParked>() : Parked.Select(c => new OrgParked(c.Project, c.Topic, c.Cwd, c.AgeMin)).ToList();
-        var totals = new OrgTotals(SidebarItem.Num(feed?.Overall, "spend_day"), SidebarItem.Num(feed?.Constants, "day_cap"),
-            SidebarItem.Num(feed?.Overall, "spend_7d"));
-        var cfg = ManagerConfig.Load(ManagerConfig.DefaultPath);
-        int? inbox = null;
-        if (cfg is not null)
-            try { inbox = Directory.Exists(cfg.Inbox) ? ManagerTab.InboxCount(Directory.GetFiles(cfg.Inbox)) : 0; }
-            catch (Exception e) when (e is IOException or UnauthorizedAccessException) { }
-        var comments = cfg is null ? [] : OrgComment.Load(cfg.Inbox, DateTime.Now);
-        var tree = OrgModel.Build(sessions, parked, totals, cfg?.Cwd, inbox, comments, expanded);
-        if (queued is { Count: > 0 }) OrgModel.Queue(tree, queued, p => BoardQueue.For(p));
-        return (tree, tabs);
-    }
-
-    /// <summary>A comment on an organogram card: a note in the manager's inbox, read by its next idle /ingest. False when
-    /// there is no manager config or the note could not be written.</summary>
-    public bool Comment(OrgNode n, string text)
-    {
-        if (string.IsNullOrWhiteSpace(text) || ManagerConfig.Load(ManagerConfig.DefaultPath) is not { } cfg) return false;
-        var project = n.Kind switch
-        {
-            OrgKind.Manager => cfg.Project,
-            OrgKind.Project => n.Title,
-            _ => n.Cwd.Length > 0 ? System.IO.Path.GetFileName(System.IO.Path.TrimEndingDirectorySeparator(n.Cwd.Replace('/', '\\'))) : "",
-        };
-        try { OrgComment.Write(cfg.Inbox, project, n.Key, n.Title, n.Cwd, text, DateTime.Now); }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return false; }
-        Schedule();
-        return true;
     }
 }

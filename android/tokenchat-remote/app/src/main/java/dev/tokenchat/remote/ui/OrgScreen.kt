@@ -81,16 +81,7 @@ import dev.tokenchat.remote.ui.components.Stripe
 import dev.tokenchat.remote.ui.theme.LocalTokenColors
 import dev.tokenchat.remote.ui.theme.TokenColors
 
-/** One line of the list: a card and how far it is indented. */
-private data class OrgLine(val node: OrgNode, val indent: Int)
-
-/** Depth-first, as the desktop's columns read top to bottom: a project's sessions, delegates, parked strands, comments. */
-private fun flatten(n: OrgNode, indent: Int, out: MutableList<OrgLine>) {
-    out += OrgLine(n, indent)
-    n.children.forEach { flatten(it, it.depth + 1, out) }
-}
-
-/** The desktop organogram as a list (a phone has no width for its columns): the manager, each open project with its
+/** The Manager section's board task table (the organogram moved into the Sessions rows); was: the desktop organogram as a list (a phone has no width for its columns): the manager, each open project with its
  *  sessions, then the parked-only projects. A tab card opens its tab; the server pushes changes. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -124,7 +115,7 @@ fun OrgScreen(app: TokenChatApp, onBack: () -> Unit, onOpen: (Int) -> Unit, subs
             LoadingCards(c, Modifier.padding(pad).fillMaxSize())
             return@Scaffold
         }
-        OrgList(app, org!!, onOpen, Modifier.padding(pad).fillMaxSize())
+        TaskList(org!!, Modifier.padding(pad).fillMaxSize())
     }
 }
 
@@ -240,200 +231,29 @@ private fun BoardTaskRow(t: dev.tokenchat.remote.data.BoardRow, c: TokenColors, 
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun OrgList(app: TokenChatApp, org: dev.tokenchat.remote.data.Msg.Org, onOpen: (Int) -> Unit, modifier: Modifier) {
-    val c = LocalTokenColors.current
-    val store = app.store
-    val lines = remember(org) {
-        val out = mutableListOf<OrgLine>()
-        org.manager?.let { flatten(it, 0, out) }
-        org.projects.filter { !it.dim }.forEach { flatten(it, 0, out) }
-        // two PC tabs on one session id would be two lines with one key: LazyColumn throws on that
-        out.distinctBy { it.node.key }
-    }
-    val chips = org.projects.filter { it.dim }
-    if (lines.isEmpty() && chips.isEmpty() && org.tasks.isEmpty()) {
-        Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
-            Text("No open sessions", fontSize = 15.sp, color = c.dim)
-            Spacer(Modifier.height(4.dp))
-            Text("Open one from Sessions; it shows up here.", fontSize = 12.sp, color = c.faint, textAlign = TextAlign.Center)
-        }
-        return
-    }
-    LazyColumn(modifier, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        // the board's task table above the organogram: open tasks of every project, today's finished ones
-        if (org.tasks.isNotEmpty()) {
-            val open = org.tasks.count { it.state != "completed" }
-            val yours = org.tasks.count { it.needs.isNotEmpty() }
-            item(key = "tasks-head") {
-                Text("Tasks · $open open · ${org.tasks.size - open} done today" + (if (yours > 0) " · $yours need you" else ""),
-                    fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.faint,
-                    modifier = Modifier.animateItem().padding(start = 4.dp, bottom = 2.dp))
-            }
-            org.tasks.forEach { t -> item(key = "task:" + t.id) { BoardTaskRow(t, c, Modifier.animateItem()) } }
-            item(key = "tasks-end") {
-                Column(Modifier.animateItem()) {
-                    Spacer(Modifier.height(6.dp))
-                    Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
-                    Spacer(Modifier.height(8.dp))
-                }
-            }
-        }
-        lines.forEachIndexed { i, l ->
-            item(key = l.node.key) {
-                Column(Modifier.animateItem()) {
-                    if (l.node.kind == "project" && i > 0) {   // a project starts a group: gap + hairline
-                        Spacer(Modifier.height(6.dp))
-                        Box(Modifier.fillMaxWidth().height(1.dp).background(c.line.copy(alpha = .5f)))
-                        Spacer(Modifier.height(8.dp))
-                    }
-                    OrgCard(l.node, l.indent, c, onOpen = l.node.tab?.let { t -> { onOpen(t) } }, onRead = { store.toggleRead(l.node.key) },
-                        onQueue = { store.toggleQueue(l.node.key) })
-                }
-            }
-        }
-        if (chips.isNotEmpty()) {
-            item(key = "chips") {
-                Column(Modifier.animateItem().padding(top = 14.dp)) {
-                    Text("Parked only · ${chips.size} project${if (chips.size == 1) "" else "s"}", fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 6.dp))
-                    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        chips.forEach { p -> ChipPill(p, c, onRead = { store.toggleRead(p.key) }) }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/** A parked-only project as a pill: title, a waiting dot, and its read-comment count (tap toggles them). */
-@Composable
-private fun ChipPill(p: OrgNode, c: TokenColors, onRead: () -> Unit) {
-    val shape = RoundedCornerShape(50)
-    Row(Modifier.heightIn(min = 32.dp).background(c.inset, shape).border(.5.dp, c.line.copy(alpha = .6f), shape)
-        .then(if (p.read > 0) Modifier.clickable(onClick = onRead) else Modifier).padding(horizontal = 12.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (p.status == "waiting") { Box(Modifier.size(6.dp).background(c.yellow, CircleShape)); Spacer(Modifier.width(6.dp)) }
-        Text(p.title, fontSize = 13.sp, color = c.dim, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (p.read > 0) {
-            Spacer(Modifier.width(6.dp))
-            Icon(Icons.Filled.Check, contentDescription = null, tint = c.green.copy(alpha = .75f), modifier = Modifier.size(12.dp))
-            Text("${p.read}", fontSize = 12.sp, color = c.green.copy(alpha = .75f), style = Tnum)
-        }
-    }
-}
-
 private fun dotOf(c: TokenColors, status: String): Color = when (status) {
     "running" -> c.green; "waiting" -> c.yellow; "asking" -> c.orange; "done" -> c.blue; "exited" -> c.ghost; else -> c.faint
 }
 
-/** Status dot: running pulses a soft ring, waiting/asking hold a still ring, the rest are plain. */
+/** The board's tasks, one two-line row each: open tasks of every project, today's finished ones. */
 @Composable
-private fun StatusDot(c: TokenColors, status: String, size: Int = 7) {
-    val col = dotOf(c, status)
-    Box(Modifier.size((size + 6).dp), contentAlignment = Alignment.Center) {
-        when (status) {
-            "running" -> {
-                val t by rememberInfiniteTransition(label = "pulse").animateFloat(0f, 1f,
-                    infiniteRepeatable(androidx.compose.animation.core.tween(1400, easing = LinearEasing)), label = "pulse")
-                Box(Modifier.size((size + 6 * t).dp).alpha(.45f * (1 - t)).background(col, CircleShape))
-            }
-            "waiting", "asking" -> Box(Modifier.size((size + 6).dp).border(1.5.dp, col.copy(alpha = .45f), CircleShape))
+private fun TaskList(org: dev.tokenchat.remote.data.Msg.Org, modifier: Modifier) {
+    val c = LocalTokenColors.current
+    if (org.tasks.isEmpty()) {
+        Column(modifier.padding(32.dp), verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally) {
+            Text("No board tasks", fontSize = 15.sp, color = c.dim)
+            Spacer(Modifier.height(4.dp))
+            Text("Nothing open or finished today. The tabs and their tasks are on Sessions.", fontSize = 12.sp, color = c.faint, textAlign = TextAlign.Center)
         }
-        Box(Modifier.size(size.dp).background(col, CircleShape))
+        return
     }
-}
-
-private const val STEP = 14   // dp per tree level
-
-/** Tree rails: one vertical line per ancestor level and an elbow into this card; yellow when the card waits. The rails
- *  run past the row into the list's gaps so they read as continuous. */
-private fun Modifier.rails(indent: Int, c: TokenColors, waits: Boolean): Modifier = if (indent == 0) this else drawBehind {
-    val step = STEP.dp.toPx(); val w = 1.dp.toPx(); val gap = 4.dp.toPx()
-    for (lv in 0 until indent) {
-        val x = lv * step + step / 2
-        val last = lv == indent - 1
-        drawLine(if (last && waits) c.yellow else c.line, Offset(x, -gap), Offset(x, if (last) size.height / 2 else size.height + gap), w)
-    }
-    val x = (indent - 1) * step + step / 2
-    drawLine(if (waits) c.yellow else c.line, Offset(x, size.height / 2), Offset(indent * step.toFloat(), size.height / 2), w)
-}
-
-@Composable
-private fun OrgCard(n: OrgNode, indent: Int, c: TokenColors, onOpen: (() -> Unit)?, onRead: () -> Unit, onQueue: () -> Unit) {
-    if (n.kind == "task") return TaskRow(n, indent, c)
-    // a tap on a session card shows or hides its queued tasks; the open button opens its chat
-    val peek = n.kind == "session"
-    val flat = n.kind == "parked" || n.kind == "more"
-    val head = n.kind == "manager" || n.kind == "project"
-    val shape = RoundedCornerShape(if (flat) 6.dp else 12.dp)
-    val ground = when {
-        flat -> c.inset
-        n.accent == "yellow" -> c.yellowTint
-        n.accent == "green" && !head -> c.greenTint
-        n.accent == "blue" && !head -> c.blueTint
-        n.kind == "session" || n.kind == "comment" -> c.card
-        else -> c.track
-    }
-    var m = Modifier.fillMaxWidth().rails(indent, c, n.waits).padding(start = (indent * STEP).dp)
-    if (head) m = m.shadow(2.dp, shape, clip = false)
-    m = m.background(ground, shape)
-    if (!flat) m = m.border(.5.dp, if (n.accent == "yellow") c.yellow else c.line.copy(alpha = .6f), shape)
-    m = m.then(Modifier.clip(shape))
-    if (peek) m = m.clickable(onClick = onQueue) else if (onOpen != null) m = m.clickable(onClick = onOpen)
-    Row(m.height(IntrinsicSize.Min).padding(start = 10.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        if (!flat) {
-            Stripe(when (n.accent) { "yellow" -> c.yellow; "blue" -> c.blue; "green" -> c.green; else -> c.line }, Modifier.fillMaxHeight())
-            Spacer(Modifier.width(8.dp))
+    val open = org.tasks.count { it.state != "completed" }
+    val yours = org.tasks.count { it.needs.isNotEmpty() }
+    LazyColumn(modifier, contentPadding = PaddingValues(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        item(key = "tasks-head") {
+            Text("Tasks · $open open · ${org.tasks.size - open} done today" + (if (yours > 0) " · $yours need you" else ""),
+                fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = c.faint, modifier = Modifier.padding(start = 4.dp, bottom = 2.dp))
         }
-        when {
-            n.kind == "comment" && n.status == "done" ->
-                { Icon(Icons.Filled.Check, contentDescription = "read", tint = c.green, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(7.dp)) }
-            n.kind == "comment" ->
-                { Icon(Icons.Filled.Email, contentDescription = null, tint = c.dim, modifier = Modifier.size(14.dp)); Spacer(Modifier.width(7.dp)) }
-            n.kind == "project" ->
-                { Icon(Icons.Filled.List, contentDescription = null, tint = c.dim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(6.dp)) }
-            n.kind == "manager" ->
-                { Icon(Icons.Filled.AccountCircle, contentDescription = null, tint = c.dim, modifier = Modifier.size(16.dp)); Spacer(Modifier.width(4.dp)); StatusDot(c, n.status); Spacer(Modifier.width(4.dp)) }
-            !flat || n.status == "waiting" ->
-                { StatusDot(c, n.status); Spacer(Modifier.width(5.dp)) }
-        }
-        Column(Modifier.weight(1f)) {
-            Text(if (n.kind == "parked") "◦ ${n.title}" else n.title,
-                fontSize = when (n.kind) { "manager" -> 16.sp; "parked", "more" -> 13.sp; else -> 14.sp },
-                fontWeight = if (head) FontWeight.SemiBold else FontWeight.Normal,
-                letterSpacing = if (n.kind == "project") .2.sp else androidx.compose.ui.unit.TextUnit.Unspecified,
-                color = if (flat) c.dim else c.text, maxLines = if (n.kind == "comment") 3 else 1, overflow = TextOverflow.Ellipsis)
-            if (n.sub.isNotEmpty())
-                Text(n.sub, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, style = Tnum,
-                    color = if (n.sub.contains("stale")) c.orange else if (flat) c.faint else c.dim)
-        }
-        if (n.read > 0)
-            Row(Modifier.heightIn(min = 48.dp).clickable(onClick = onRead).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Filled.Check, contentDescription = if (n.expanded) "Hide read comments" else "Show read comments",
-                    tint = c.green.copy(alpha = if (n.expanded) 1f else .75f), modifier = Modifier.size(14.dp))
-                Spacer(Modifier.width(2.dp))
-                Text("${n.read}", fontSize = 12.sp, style = Tnum, color = c.green.copy(alpha = if (n.expanded) 1f else .75f))
-            }
-        if (peek && onOpen != null)
-            IconButton(onClick = onOpen, modifier = Modifier.size(48.dp)) {
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = "Open ${n.title}", tint = c.dim, modifier = Modifier.size(20.dp))
-            }
-        else Spacer(Modifier.width(8.dp))
-    }
-}
-
-/** A queued board task under its session card: status dot and plain title; "n more" / "nothing queued" is faint text. */
-@Composable
-private fun TaskRow(n: OrgNode, indent: Int, c: TokenColors) {
-    Row(Modifier.fillMaxWidth().rails(indent, c, false).padding(start = (indent * STEP + 10).dp, end = 8.dp).heightIn(min = 32.dp),
-        verticalAlignment = Alignment.CenterVertically) {
-        n.state?.let { s ->
-            Box(Modifier.size(6.dp).background(when (s) { "plan_review" -> c.orange; "ready" -> c.green; else -> c.faint }, CircleShape))
-            Spacer(Modifier.width(8.dp))
-        }
-        Text(n.title, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, color = if (n.state == null) c.faint else c.dim)
+        org.tasks.forEach { t -> item(key = "task:" + t.id) { BoardTaskRow(t, c, Modifier.animateItem()) } }
     }
 }

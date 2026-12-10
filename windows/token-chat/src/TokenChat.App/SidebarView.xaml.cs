@@ -26,7 +26,9 @@ public partial class SidebarView : UserControl
         List.PreviewMouseLeftButtonDown += (_, e) =>
         {
             if (ItemsControl.ContainerFromElement(List, e.OriginalSource as DependencyObject) is not ListBoxItem { DataContext: SidebarItem { IsHeader: true } h }) return;
-            Toggle(h);
+            // the "n queued" chip shows the project's board tasks instead of folding the group
+            if (e.OriginalSource is FrameworkElement { Tag: "queue" }) Model?.ToggleQueue(((GroupKey)h.Key).Id);
+            else Toggle(h);
             e.Handled = true;
         };
         ParkedList.MouseDoubleClick += (_, _) => { if (ParkedList.SelectedItem is Checkpoint c) Unpark?.Invoke(c); };
@@ -37,6 +39,8 @@ public partial class SidebarView : UserControl
             e.Handled = true;
         };
         ParkedBox.Checked += (_, _) => OpenedParked?.Invoke();
+        DoneBox.Checked += (_, _) => { if (Model is { } m) m.ShowDone = true; };
+        DoneBox.Unchecked += (_, _) => { if (Model is { } m) m.ShowDone = false; };
     }
 
     /// <summary>A checkpoint's enter: MainWindow resumes it, or brings forward the window still holding it.</summary>

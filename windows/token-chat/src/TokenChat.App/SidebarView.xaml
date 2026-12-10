@@ -101,6 +101,8 @@
             <TextBlock x:Name="Note" Text="sessions" Foreground="{StaticResource Faint}" FontSize="10.5" VerticalAlignment="Bottom"
                        Margin="14,0,10,9" TextTrimming="CharacterEllipsis"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,6,0">
+                <CheckBox x:Name="DoneBox" Content="done" Style="{StaticResource TextToggle}" Margin="0,1,8,0"
+                          ToolTip="today's finished board tasks under their project's rows"/>
                 <CheckBox x:Name="LiteBox" Content="lite" Style="{StaticResource TextToggle}" Margin="0,1,2,0"
                           ToolTip="new sessions start Lite: Read, Edit, Write, Bash, Grep, Glob, AskUserQuestion; no MCP (about 16.9k floor)"/>
                 <Button Content="+" Style="{StaticResource Glyph}" FontFamily="{StaticResource Ui}" FontSize="16"
@@ -155,12 +157,13 @@
         <StackPanel Grid.Row="2">
             <Border Height="1" Background="{StaticResource Line}"/>
             <!-- pinned above the sessions: the chat area shows cycles side by side instead of a chat -->
-            <ToggleButton x:Name="AnalyticsRow" Foreground="{StaticResource Text}" Margin="0,4,0,0" Click="OnAnalytics"
-                          ToolTip="cycles side by side: output, growth, cache, $ and budget class" Content="analytics"
+            <!-- the manager on top: its state, context and cache ride on the row (MainWindow.UpdateManagerPill); a click opens
+                 the Manager page (the board's task table and the manager chat) -->
+            <ToggleButton x:Name="OrgRow" Foreground="{StaticResource Text}" Click="OnOrg" Margin="0,4,0,0"
+                          ToolTip="the Manager: the board's task table and the manager chat" Content="Manager"
                           Template="{StaticResource PinnedRow}"/>
-            <!-- the organogram: manager, projects, sessions, delegates and parked strands on one page -->
-            <ToggleButton x:Name="OrgRow" Foreground="{StaticResource Text}" Click="OnOrg"
-                          ToolTip="the Manager: organogram (projects, masters, delegates: live state, cost, parked, inbox) and the manager chat" Content="Manager"
+            <ToggleButton x:Name="AnalyticsRow" Foreground="{StaticResource Text}" Click="OnAnalytics"
+                          ToolTip="cycles side by side: output, growth, cache, $ and budget class" Content="analytics"
                           Template="{StaticResource PinnedRow}"/>
             <!-- past sessions: every transcript on disk, opened read-only -->
             <ToggleButton x:Name="HistoryRow" Foreground="{StaticResource Text}" Click="OnHistory"
@@ -187,6 +190,7 @@
                                                 <ColumnDefinition Width="Auto"/>
                                                 <ColumnDefinition/>
                                                 <ColumnDefinition Width="Auto"/>
+                                                <ColumnDefinition Width="Auto"/>
                                             </Grid.ColumnDefinitions>
                                             <TextBlock x:Name="Chev" Text="&#9662;" FontSize="10" Width="12" Foreground="{StaticResource Faint}"
                                                        VerticalAlignment="Center"/>
@@ -194,7 +198,12 @@
                                                      VerticalAlignment="Center"/>
                                             <TextBlock Grid.Column="2" Text="{Binding Name}" FontSize="10.5" FontWeight="SemiBold"
                                                        Foreground="{StaticResource Dim}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
-                                            <TextBlock Grid.Column="3" Text="{Binding Count}" FontSize="10" Foreground="{StaticResource Faint}"
+                                            <!-- the board's queued tasks for this project: a click shows them under its last row (Tag: the
+                                                 list's header click toggles these instead of folding) -->
+                                            <TextBlock Grid.Column="3" Tag="queue" Text="{Binding QueuedLabel}" FontSize="10" Foreground="{StaticResource Dim}"
+                                                       Margin="0,0,8,0" VerticalAlignment="Center" Cursor="Hand" Background="Transparent"
+                                                       ToolTip="its queued board tasks" Visibility="{Binding HasQueued, Converter={StaticResource Shown}}"/>
+                                            <TextBlock Grid.Column="4" Text="{Binding Count}" FontSize="10" Foreground="{StaticResource Faint}"
                                                        VerticalAlignment="Center"/>
                                         </Grid>
                                     </Border>
@@ -331,6 +340,14 @@
                                 </StackPanel>
                             </Grid>
 
+                            <!-- the manager's words for a worker tab (tabs.json): board task, its status, what it is doing; what
+                                 it needs from you in yellow -->
+                            <TextBlock Text="{Binding TaskLine}" FontSize="11" Foreground="{StaticResource Dim}" Margin="16,2,0,0"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding TaskLine}"
+                                       Visibility="{Binding HasTask, Converter={StaticResource Shown}}"/>
+                            <TextBlock FontSize="11" Foreground="{StaticResource Yellow}" Margin="16,1,0,0" TextWrapping="Wrap" MaxHeight="44"
+                                       TextTrimming="CharacterEllipsis" Visibility="{Binding HasNeeds, Converter={StaticResource Shown}}"><Run
+                                       Text="needs you: "/><Run Text="{Binding NeedsUser, Mode=OneWay}"/></TextBlock>
                             <!-- line 2: the widget's verdict, growth, heat and cycles; parked and the marks on the right -->
                             <Grid x:Name="Figures" DataContext="{Binding Row}" Margin="0,4,0,0">
                                 <Grid.ColumnDefinitions>
@@ -430,6 +447,33 @@
                                         Foreground="{StaticResource Red}" Margin="6,0,0,0" ToolTip="lift the input block (u)" Click="OnUnblock"
                                         Visibility="{Binding Blocked, Converter={StaticResource Shown}}"/>
                             </StackPanel>
+                            <!-- the project's queued board tasks (header chip) and today's finished ones ("done"): a dot and the
+                                 title; nothing here is clickable, so a click selects the row and types nothing -->
+                            <ItemsControl ItemsSource="{Binding Tasks}" Margin="16,5,0,0" Focusable="False"
+                                          Visibility="{Binding HasTasks, Converter={StaticResource Shown}}">
+                                <ItemsControl.ItemTemplate>
+                                    <DataTemplate>
+                                        <DockPanel Margin="0,1" ToolTip="{Binding Label}">
+                                            <Ellipse x:Name="TDot" Width="6" Height="6" Margin="0,1,7,0" Fill="{StaticResource Faint}" VerticalAlignment="Center"/>
+                                            <TextBlock x:Name="TTitle" Text="{Binding Title}" FontSize="11" Foreground="{StaticResource Dim}"
+                                                       TextTrimming="CharacterEllipsis" VerticalAlignment="Center"/>
+                                        </DockPanel>
+                                        <DataTemplate.Triggers>
+                                            <DataTrigger Binding="{Binding State}" Value="plan_review">
+                                                <Setter TargetName="TDot" Property="Fill" Value="{StaticResource Orange}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding State}" Value="ready">
+                                                <Setter TargetName="TDot" Property="Fill" Value="{StaticResource Green}"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding Done}" Value="True">
+                                                <Setter TargetName="TDot" Property="Fill" Value="{StaticResource Blue}"/>
+                                                <Setter TargetName="TTitle" Property="Foreground" Value="{StaticResource Faint}"/>
+                                                <Setter TargetName="TTitle" Property="TextDecorations" Value="Strikethrough"/>
+                                            </DataTrigger>
+                                        </DataTemplate.Triggers>
+                                    </DataTemplate>
+                                </ItemsControl.ItemTemplate>
+                            </ItemsControl>
                         </StackPanel>
                     </Grid>
                     <!-- the dot as on a tab (a hollow one would read as the verdict mark below it): green idle, blue
