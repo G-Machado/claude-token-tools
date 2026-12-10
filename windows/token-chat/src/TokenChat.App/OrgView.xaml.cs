@@ -75,6 +75,17 @@ public partial class OrgView : UserControl
         Board.Children.Clear();
         Board.Width = place.Width;
         Board.Height = place.Height;
+        if (place.Boxes.Count == 0)
+        {
+            var empty = new TextBlock { Text = "No open sessions · open one from a tab and it shows up here", FontSize = 13 };
+            empty.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+            Canvas.SetLeft(empty, 24);
+            Canvas.SetTop(empty, 24);
+            Board.Children.Add(empty);
+            Board.Width = Math.Max(Board.Width, 480);
+            Board.Height = Math.Max(Board.Height, 80);
+            return;
+        }
         // lines first, so the cards sit on them
         foreach (var l in place.Lines) Board.Children.Add(Line(l));
         foreach (var (text, x, y) in place.Labels)
@@ -117,7 +128,7 @@ public partial class OrgView : UserControl
         var chip = n.Kind == OrgKind.Project && n.Dim;
         var title = new TextBlock
         {
-            Text = n.Kind == OrgKind.Parked ? "◦ " + n.Title : n.Title, FontSize = flat ? 12 : 13,
+            Text = n.Kind == OrgKind.Parked ? "◦ " + n.Title : n.Title, FontSize = flat ? 12 : n.Kind == OrgKind.Manager ? 14.5 : 13,
             FontWeight = n.Kind is OrgKind.Manager or OrgKind.Project ? FontWeights.SemiBold : FontWeights.Normal,
             TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
             ToolTip = n.Title, // the whole title when the card trims it
@@ -126,12 +137,13 @@ public partial class OrgView : UserControl
         var head = new DockPanel { LastChildFill = true };
         if (n.Kind == OrgKind.Comment && n.Comment!.Read)
             head.Children.Add(Glyph("\uE73E", "Green", 10, new Thickness(0, 1, 6, 0)));
-        else if (!flat && n.Kind != OrgKind.Project || n.Status == OrgStatus.Waiting)
-        {
-            var dot = new Ellipse { Width = 7, Height = 7, Margin = new Thickness(0, 1, 7, 0), VerticalAlignment = VerticalAlignment.Center };
-            dot.SetResourceReference(Shape.FillProperty, DotOf(n.Status));
-            head.Children.Add(dot);
-        }
+        else if (n.Kind == OrgKind.Comment)
+            head.Children.Add(Glyph("\uE8BD", "Dim", 10, new Thickness(0, 1, 6, 0)));
+        else if (n.Kind == OrgKind.Project && !n.Dim)
+            head.Children.Add(Glyph("\uE8B7", "Dim", 11, new Thickness(0, 1, 6, 0)));
+        if (n.Kind == OrgKind.Manager) head.Children.Add(Glyph("\uE77B", "Dim", 11, new Thickness(0, 1, 5, 0)));
+        if (n.Kind != OrgKind.Comment && (!flat && n.Kind != OrgKind.Project || n.Status == OrgStatus.Waiting))
+            head.Children.Add(StatusDot(n.Status));
         // right-docked, so before the title: the open button, then the read-comments toggle
         var go = Target(n);
         var talk = CanTalk?.Invoke() == true && OrgFocus.Line(n) is not null;
@@ -144,6 +156,7 @@ public partial class OrgView : UserControl
         if (flat && n.Sub.Length > 0)
         {
             var age = new TextBlock { Text = n.Sub, FontSize = 11, Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+            System.Windows.Documents.Typography.SetNumeralAlignment(age, FontNumeralAlignment.Tabular);
             age.SetResourceReference(TextBlock.ForegroundProperty, n.Parked?.Stale == true ? "Orange" : "Faint");
             DockPanel.SetDock(age, Dock.Right);
             head.Children.Add(age);
@@ -157,6 +170,7 @@ public partial class OrgView : UserControl
         {
             var sub = new TextBlock { Text = subText, FontSize = 11.5, Margin = new Thickness(0, chip ? 1 : 3, 0, 0), TextTrimming = TextTrimming.CharacterEllipsis };
             sub.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
+            System.Windows.Documents.Typography.SetNumeralAlignment(sub, FontNumeralAlignment.Tabular);
             body.Children.Add(sub);
         }
 
@@ -175,15 +189,24 @@ public partial class OrgView : UserControl
         Grid.SetColumn(body, 1);
         grid.Children.Add(body);
 
+        // the accent washes the card's ground (a translucent tint over the opaque ground, so lines never show through)
+        var radius = new CornerRadius(flat ? 4 : 8);
+        var wash = new Border { Child = grid, CornerRadius = radius, Background = Brushes.Transparent };
+        if (!flat && !chip && n.Accent != OrgAccent.None)
+            wash.SetResourceReference(Border.BackgroundProperty, n.Accent switch
+            {
+                OrgAccent.Yellow => "YellowTint", OrgAccent.Blue => "BlueTint", _ => "GreenTint",
+            });
         var card = new Border
         {
-            Child = grid, CornerRadius = new CornerRadius(flat ? 4 : 6),
+            Child = wash, CornerRadius = radius,
             // minimal: no outline unless the card needs the user
             BorderThickness = new Thickness(flat || minimal && n.Accent != OrgAccent.Yellow ? 0 : 1),
-            Padding = flat ? new Thickness(8, 0, 8, 0) : chip ? new Thickness(10, 4, 12, 4) : new Thickness(10, 7, 12, 7),
+            Padding = new Thickness(0),
             Opacity = chip ? .8 : 1,
             ToolTip = Tip(n),
         };
+        wash.Padding = flat ? new Thickness(8, 0, 8, 0) : chip ? new Thickness(10, 4, 12, 4) : new Thickness(10, 7, 12, 7);
         var ground = flat ? "Inset" : n.Kind is OrgKind.Session or OrgKind.Comment ? "Card" : "Track";
         card.SetResourceReference(Border.BackgroundProperty, ground);
         card.SetResourceReference(Border.BorderBrushProperty, n.Accent == OrgAccent.Yellow ? "Yellow" : "Line");
@@ -321,15 +344,43 @@ public partial class OrgView : UserControl
         OrgStatus.Exited => "Ghost", _ => "Faint",
     };
 
+    /// <summary>Status dot: running pulses a soft ring, waiting/asking hold a still ring, the rest are plain.</summary>
+    static FrameworkElement StatusDot(OrgStatus s)
+    {
+        var brush = DotOf(s);
+        var box = new Grid { Width = 13, Height = 13, Margin = new Thickness(-3, 0, 4, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (s == OrgStatus.Running)
+        {
+            var ring = new Ellipse { Width = 13, Height = 13, Opacity = 0 };
+            ring.SetResourceReference(Shape.FillProperty, brush);
+            ring.BeginAnimation(OpacityProperty, new System.Windows.Media.Animation.DoubleAnimation(.4, 0, TimeSpan.FromMilliseconds(1400))
+                { RepeatBehavior = System.Windows.Media.Animation.RepeatBehavior.Forever });
+            box.Children.Add(ring);
+        }
+        else if (s is OrgStatus.Waiting or OrgStatus.Asking)
+        {
+            var ring = new Ellipse { Width = 13, Height = 13, StrokeThickness = 1.5, Opacity = .45 };
+            ring.SetResourceReference(Shape.StrokeProperty, brush);
+            box.Children.Add(ring);
+        }
+        var dot = new Ellipse { Width = 7, Height = 7, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+        dot.SetResourceReference(Shape.FillProperty, brush);
+        box.Children.Add(dot);
+        return box;
+    }
+
+    /// <summary>A legend entry as a pill: the accent's tint behind its stripe and label (the phone's count pills).</summary>
     static FrameworkElement Key(string brush, string text)
     {
-        var dot = new Border { Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(14, 0, 6, 0) };
+        var dot = new Border { Width = 3, Height = 11, CornerRadius = new CornerRadius(1.5), Margin = new Thickness(0, 0, 6, 0) };
         dot.SetResourceReference(Border.BackgroundProperty, brush);
         var t = new TextBlock { Text = text, FontSize = 11 };
-        t.SetResourceReference(TextBlock.ForegroundProperty, "Faint");
+        t.SetResourceReference(TextBlock.ForegroundProperty, "Dim");
         var row = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(dot);
         row.Children.Add(t);
-        return row;
+        var pill = new Border { Child = row, CornerRadius = new CornerRadius(9), Padding = new Thickness(8, 2, 9, 2), Margin = new Thickness(8, 0, 0, 0) };
+        pill.SetResourceReference(Border.BackgroundProperty, brush + "Tint");
+        return pill;
     }
 }
