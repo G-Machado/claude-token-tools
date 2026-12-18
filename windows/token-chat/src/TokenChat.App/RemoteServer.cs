@@ -557,7 +557,7 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
         static JsonObject G(LimitGauge g) => new() { ["fill"] = g.Fill, ["color"] = Hex(g.Brush), ["pct"] = g.Pct, ["in"] = g.ResetsIn };
         return new JsonArray([.. (Side?.Usage.Accounts ?? []).Select(a => (JsonNode)new JsonObject
         {
-            ["active"] = a.Active, ["n"] = a.N, ["email"] = a.Email, ["five"] = G(a.FiveHour), ["seven"] = G(a.SevenDay),
+            ["active"] = a.Active, ["n"] = a.N, ["email"] = a.Email, ["name"] = a.Name, ["five"] = G(a.FiveHour), ["seven"] = G(a.SevenDay),
         })]);
     }
 

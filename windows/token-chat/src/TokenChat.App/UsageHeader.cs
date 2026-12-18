@@ -9,7 +9,12 @@ namespace TokenChat.App;
 
 /// <summary>One plan account as the widget's limits rows draw it: the five-hour and seven-day windows, each a bar, a
 /// percentage and the time to its reset.</summary>
-public sealed record AccountRow(bool Active, string N, string Email, LimitGauge FiveHour, LimitGauge SevenDay);
+public sealed record AccountRow(bool Active, string N, string Email, string Name, LimitGauge FiveHour, LimitGauge SevenDay)
+{
+    /// <summary>The display name (token-account-names.tsv, else the cswap alias), or the slot number.</summary>
+    public string Label => Name.Length > 0 ? Name : N;
+    public string Who => $"account {N} - {Email}";
+}
 
 public sealed record LimitGauge(double Fill, Brush Brush, string Pct, string ResetsIn);
 
@@ -35,7 +40,7 @@ public sealed class UsageHeader : INotifyPropertyChanged
             var active = SidebarItem.Num(a, "active") == 1;
             var email = SidebarItem.Str(a, "email");
             var n = SidebarItem.Num(a, "n");
-            accounts.Add(new AccountRow(active, n > 0 ? n.ToString(CultureInfo.InvariantCulture) : "-", email,
+            accounts.Add(new AccountRow(active, n > 0 ? n.ToString(CultureInfo.InvariantCulture) : "-", email, SidebarItem.Str(a, "name"),
                 Gauge(a, "five_hour"), Gauge(a, "seven_day")));
         }
         // the active account first

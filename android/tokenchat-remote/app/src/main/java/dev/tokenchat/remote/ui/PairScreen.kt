@@ -1,5 +1,7 @@
 package dev.tokenchat.remote.ui
 
+import dev.tokenchat.remote.data.isQuest
+
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -103,7 +105,8 @@ fun PairScreen(app: TokenChatApp, initial: PairPayload?, onDone: () -> Unit = {}
                 is PairResult.Ok -> { app.onPaired(r.paired); onDone() }
                 PairResult.WrongCode -> { error = "Wrong code — check the PC's pairing window."; digits = "" }
                 PairResult.TooMany -> error = "Too many tries. Pairing is shut for a minute."
-                is PairResult.Unreachable -> error = "Can't reach the PC (${r.detail}). Is Tailscale on, and TokenChat running?"
+                is PairResult.Unreachable -> error = if (isQuest) "Can't reach the PC (${r.detail}). Same Wi-Fi as the PC, and TokenChat running?"
+                    else "Can't reach the PC (${r.detail}). Is Tailscale on, and TokenChat running?"
             }
             busy = false
         }
@@ -127,7 +130,8 @@ fun PairScreen(app: TokenChatApp, initial: PairPayload?, onDone: () -> Unit = {}
         Text("Pair with your PC", style = MaterialTheme.typography.headlineSmall, color = c.text)
         Text("On the PC: TokenChat tray icon → Pair a phone…", color = c.faint)
 
-        Step(1, "Tailscale is on", done = vpn) {
+        // Quest: no camera for the QR and usually on the home LAN, so only the typed path shows
+        if (!isQuest) Step(1, "Tailscale is on", done = vpn) {
             Text(if (vpn) "A VPN is active on this phone." else "Turn Tailscale on so the phone can reach the PC away from home.", color = c.faint, fontSize = 14.sp)
             if (!vpn) TextButton(onClick = {
                 val i = ctx.packageManager.getLaunchIntentForPackage("com.tailscale.ipn")
@@ -136,7 +140,7 @@ fun PairScreen(app: TokenChatApp, initial: PairPayload?, onDone: () -> Unit = {}
             }) { Text("Open Tailscale") }
         }
 
-        Step(2, "Scan the QR on the PC", done = false) {
+        if (!isQuest) Step(2, "Scan the QR on the PC", done = false) {
             Button(
                 onClick = {
                     scan.launch(ScanOptions().setDesiredBarcodeFormats(ScanOptions.QR_CODE).setPrompt("Scan the TokenChat pairing QR").setBeepEnabled(false).setOrientationLocked(false))
@@ -145,9 +149,10 @@ fun PairScreen(app: TokenChatApp, initial: PairPayload?, onDone: () -> Unit = {}
             ) { Text("Scan QR", fontWeight = FontWeight.SemiBold) }
         }
 
-        Step(3, "Or type it in", done = false) {
+        Step(if (isQuest) 1 else 3, if (isQuest) "Type the PC's address and code" else "Or type it in", done = false) {
             OutlinedTextField(
-                value = host, onValueChange = { host = it.trim() }, label = { Text("PC address (100.x.y.z:8765)") }, singleLine = true,
+                value = host, onValueChange = { host = it.trim() },
+                label = { Text(if (isQuest) "PC address (192.168.x.y:8765)" else "PC address (100.x.y.z:8765)") }, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Uri), modifier = Modifier.fillMaxWidth(),
             )
             Spacer(Modifier.height(12.dp))

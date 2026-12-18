@@ -2679,13 +2679,25 @@ read_limits() {
       # hours left. Its own L row, because merge_live_usage appends columns
       # to A rows and a new A column would move them.
       /"loginExpiresAt":/   { LX[n] = str($0); next }
+      # cswap alias (lowercased by cswap); its own N row, like L above.
+      /"alias":/            { AL[n] = str($0); next }
+      # cswap disable: out of auto-rotation, so never offered as a spare.
+      /"disabled":/         { if ($0 ~ /true/) DS[n] = 1; next }
       END {
         printf "S\tcswap\t%d\n", act
         for (i = 1; i <= n; i++) {
           printf "A\t%d\t%s\t%d\t%s\t%.1f\t%s\t%.1f\t%s\t%.1f\t%d\t%d\t%d\n", \
             N[i], E[i], A[i], (U[i] == "" ? "ok" : U[i]), P5[i], C5[i], \
             P7[i], C7[i], X[i], AH[i], WL[i], AG[i]
-          if (LX[i] != "") printf "L\t%d\t%s\n", N[i], LX[i] } }' "$cj" >> "$LIMF" 2>/dev/null
+          if (LX[i] != "") printf "L\t%d\t%s\n", N[i], LX[i]
+          if (AL[i] != "") printf "N\t%d\t%s\n", N[i], AL[i]
+          if (DS[i]) printf "D\t%d\n", N[i] } }' "$cj" >> "$LIMF" 2>/dev/null
+    # Per-account caps (cswap threshold <n> <pct>): cswap list --json does not
+    # carry them, its sequence.json does. With no global weekly line cswap
+    # applies the cap to the 5h AND 7d windows, and so does every reader here.
+    awk '/^ *"[0-9]+": *\{/ { n = $0; gsub(/[^0-9]/, "", n); next }
+         /"threshold":/ && n != "" { v = $0; sub(/.*: */, "", v); sub(/,.*/, "", v); printf "T\t%d\t%s\n", n, v }' \
+      "${CSWAP_HOME:-$HOME/.claude-swap-backup}/sequence.json" >> "$LIMF" 2>/dev/null
     # The percentages cswap just handed over are as fresh as its last poll of
     # each account, which is not the same thing as fresh.
     if [ -s "$LIMF" ]; then merge_live_usage; return 0; fi
@@ -2748,7 +2760,7 @@ emit_json() {
       -v obud="$OBUD" -v gbud="$GBUD" -v price="$PRICE_IN" -v daycap="$DAYCAP" -v nicks="$NICKS" -v stitles="$STITLES" \
       -v extf="$EXTF" -v extdef="$EXT_DEFAULT" -v extmax="$EXT_MAX" \
       -v blocked="$(blocks_list)" \
-      -v limf="$LIMF" -v acctmap="$ACCTMAP" \
+      -v limf="$LIMF" -v acctmap="$ACCTMAP" -v acctnames="$CL/token-account-names.tsv" \
       -v alwarn="$ALERT_WARN" -v albrake="$ALERT_BRAKE" \
       -v alspare="$ALERT_SPARE" '
   # Plain concatenation rather than gsub, because the replacement side of gsub
@@ -2889,12 +2901,21 @@ emit_json() {
       nlf = split(ll, lf, "\t")
       if (lf[1] == "S") { LSRC = lf[2]; LACT = lf[3] + 0; continue }
       if (lf[1] == "L") { LLX[lf[2] + 0] = lf[3]; continue }
+      if (lf[1] == "N") { LNM[lf[2] + 0] = lf[3]; continue }
+      if (lf[1] == "D") { LDS[lf[2] + 0] = 1; continue }
+      if (lf[1] == "T") { LCAP[lf[2] + 0] = lf[3] + 0; continue }
       if (lf[1] != "A" || nlf < 13) continue
       LN++
       # 13 fields is a cswap row; merge_live_usage appends two more, and a row
       # that predates it simply has none.
       for (li = 1; li <= 14; li++) LA[LN,li] = (li + 1 <= nlf) ? lf[li + 1] : "" }
     close(limf)
+    # Display names: token-account-names.tsv (email <TAB> name, case kept)
+    # wins over the cswap alias, which cswap lowercases.
+    while ((getline ll < acctnames) > 0) {
+      if (ll ~ /^#/) continue
+      if (split(ll, lf, "\t") >= 2 && lf[2] != "") ACNM[tolower(lf[1])] = lf[2] }
+    close(acctnames)
 
     # sid <TAB> account number, written by the same pass that reads the live
     # usage payloads. A session with no row simply has no answer yet.
@@ -3077,8 +3098,9 @@ emit_json() {
     printf "  \"limits\": {\"source\":\"%s\",\"active\":%d,\"now\":%d,\"accounts\":[", \
       (LSRC == "" ? "none" : LSRC), LACT + 0, systime()
     for (i = 1; i <= LN; i++) {
-      printf "%s{\"n\":%d,\"email\":%s,\"active\":%d,\"status\":%s,", (i > 1 ? "," : ""), \
-        LA[i,1] + 0, jstr(LA[i,2]), LA[i,3] + 0, jstr(LA[i,4])
+      acnm = (tolower(LA[i,2]) in ACNM) ? ACNM[tolower(LA[i,2])] : LNM[LA[i,1] + 0]
+      printf "%s{\"n\":%d,\"email\":%s,\"name\":%s,\"disabled\":%d,\"cap\":%.1f,\"active\":%d,\"status\":%s,", (i > 1 ? "," : ""), \
+        LA[i,1] + 0, jstr(LA[i,2]), jstr(acnm), (LA[i,1] + 0 in LDS) ? 1 : 0, LCAP[LA[i,1] + 0] + 0, LA[i,3] + 0, jstr(LA[i,4])
       printf "\"five_hour_pct\":%.1f,\"five_hour_in\":%s,", LA[i,5] + 0, jstr(LA[i,6])
       printf "\"seven_day_pct\":%.1f,\"seven_day_in\":%s,", LA[i,7] + 0, jstr(LA[i,8])
       printf "\"pace_pct\":%.1f,\"ahead_of_pace\":%d,\"lasts_to_reset\":%d,\"age_sec\":%d,", \
@@ -3111,10 +3133,12 @@ emit_json() {
     # wall four minutes later.
     sn = 0; sleft = -1; sem = ""
     for (i = 1; i <= LN; i++) {
-      if (LA[i,3] + 0 == 1) continue
+      if (LA[i,3] + 0 == 1 || (LA[i,1] + 0) in LDS) continue
       p5 = LA[i,5] + 0; p7 = LA[i,7] + 0
       if (p5 < 0 || p7 < 0) continue
-      l = (p5 >= p7) ? 100 - p5 : 100 - p7
+      # room on a capped account is measured to its cap, not to 100
+      ccap = (LCAP[LA[i,1] + 0] > 0) ? LCAP[LA[i,1] + 0] : 100
+      l = (p5 >= p7) ? ccap - p5 : ccap - p7
       if (l > sleft) { sleft = l; sn = LA[i,1] + 0; sem = LA[i,2] } }
     hasspare = (sleft >= alspare + 0) ? 1 : 0
     lvl = "ok"

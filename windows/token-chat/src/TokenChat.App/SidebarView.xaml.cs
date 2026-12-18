@@ -265,7 +265,7 @@ public partial class SidebarView : UserControl
         {
             _switchArmed = row.N;
             _switchArmedAt = DateTime.UtcNow;
-            var said = $"click again to switch to account {row.N} (5h at {row.FiveHour.Pct})";
+            var said = $"click again to switch to {row.Label} (5h at {row.FiveHour.Pct})";
             if (windows > 0) said += $" - burns {tokens / 1000:0}k across {windows} warm window{(windows == 1 ? "" : "s")}";
             if (unparked.Count > 0) said += $". UNPARKED: {string.Join(", ", unparked)} - /park then /clear there first";
             Flash(said);

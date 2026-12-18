@@ -13,20 +13,26 @@ public static class LimitSwap
         r?.Status is { } s && (s.Equals("rejected", StringComparison.OrdinalIgnoreCase) || s.Contains("exceeded", StringComparison.OrdinalIgnoreCase)
             || (r.FiveHour is { } w && w.Utilization >= 1.0));
 
-    /// <summary>The account with the most 5-hour headroom that is not the active one and is signed in; null when
+    /// <summary>The account with the most 5-hour headroom that is not the active one, is signed in and is not held out
+    /// of rotation (cswap disable); null when
     /// none has at least <paramref name="minRoomPct"/> left. Reads the widget's limits block (cswap's poll).</summary>
     public static string? SpareAccount(JsonObject? limits, double minRoomPct = 20)
     {
         string? best = null; double bestPct = 100;
         foreach (var a in (limits?["accounts"] as JsonArray)?.OfType<JsonObject>() ?? [])
         {
-            if (Num(a, "active") == 1 || Str(a, "status") != "ok") continue;
+            if (Num(a, "active") == 1 || Num(a, "disabled") == 1 || Str(a, "status") != "ok") continue;
             var pct = Num(a, "five_hour_pct");
-            if (100 - pct < minRoomPct || pct >= bestPct) continue;
+            // a per-account cap (cswap threshold) is that account's ceiling on the 5h AND the 7d window
+            var cap = Cap(a);
+            if (cap - pct < minRoomPct || Num(a, "seven_day_pct") >= cap || pct >= bestPct) continue;
             best = Str(a, "n"); bestPct = pct;
         }
         return best;
     }
+
+    /// <summary>The account's own spend ceiling (cswap threshold), or 100 when it has none.</summary>
+    public static double Cap(JsonObject a) => Num(a, "cap") is > 0 and var c ? c : 100;
 
     public const string ResumeText =
         "[token-chat] this account hit its 5-hour limit; TokenChat switched to the spare account. "

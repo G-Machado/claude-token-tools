@@ -15,6 +15,46 @@ public class AutoSwapTests
         """)!.AsObject();
 
     [Fact]
+    public void ADisabledAccountIsNeverTheSpare()
+    {
+        var l = JsonNode.Parse("""
+            {"accounts":[{"n":1,"active":1,"status":"ok","five_hour_pct":96},
+                         {"n":2,"active":0,"status":"ok","five_hour_pct":40},
+                         {"n":3,"active":0,"status":"ok","disabled":1,"five_hour_pct":3}]}
+            """)!.AsObject();
+        Assert.Equal("2", LimitSwap.SpareAccount(l));
+        l["accounts"]!.AsArray().RemoveAt(1);
+        Assert.Null(LimitSwap.SpareAccount(l));
+    }
+
+    static JsonObject Capped(double five, double seven, double spareFive = 10) => JsonNode.Parse($$"""
+        {"accounts":[{"n":3,"active":1,"status":"ok","cap":80,"five_hour_pct":{{five}},"seven_day_pct":{{seven}}},
+                     {"n":1,"active":0,"status":"ok","five_hour_pct":{{spareFive}},"seven_day_pct":10}]}
+        """)!.AsObject();
+
+    [Fact]
+    public void ACappedAccountSwitchesAwayAtItsCapOnEitherWindow()
+    {
+        Assert.Equal(AutoSwapKind.None, new AutoSwap().Decide(Capped(79, 10), null, On, 0, false, T0, Never).Kind);
+        Assert.Equal(AutoSwapKind.Switch, new AutoSwap().Decide(Capped(80, 10), null, On, 0, false, T0, Never).Kind);
+        Assert.Equal(AutoSwapKind.Switch, new AutoSwap().Decide(Capped(20, 80), null, On, 0, false, T0, Never).Kind);
+        // past the cap, a working tab does not hold the switch past the next turn end
+        Assert.Equal(AutoSwapKind.Switch, new AutoSwap().Decide(Capped(81, 10), null, On, 2, true, T0, Never).Kind);
+    }
+
+    [Fact]
+    public void ACappedAccountIsNoSpareOnceEitherWindowReachesItsCap()
+    {
+        JsonObject Spare(double five, double seven) => JsonNode.Parse($$"""
+            {"accounts":[{"n":1,"active":1,"status":"ok","five_hour_pct":97},
+                         {"n":3,"active":0,"status":"ok","cap":80,"five_hour_pct":{{five}},"seven_day_pct":{{seven}}}]}
+            """)!.AsObject();
+        Assert.Equal("3", LimitSwap.SpareAccount(Spare(10, 10)));
+        Assert.Null(LimitSwap.SpareAccount(Spare(65, 10)));   // under 20 points of room to its cap
+        Assert.Null(LimitSwap.SpareAccount(Spare(10, 80)));   // weekly at the cap
+    }
+
+    [Fact]
     public void UnderThresholdDoesNothing() =>
         Assert.Equal(AutoSwapKind.None, new AutoSwap().Decide(Limits(94, 10), null, On, 0, false, T0, Never).Kind);
 

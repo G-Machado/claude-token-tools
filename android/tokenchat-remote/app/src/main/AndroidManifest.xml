@@ -27,11 +27,20 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.TokenChat"
         android:usesCleartextTraffic="true">
+        <!-- Horizon OS: run as a 2D panel on Quest 3 / 3S -->
+        <meta-data android:name="com.oculus.supportedDevices" android:value="quest3|quest3s" />
         <activity
             android:name=".MainActivity"
             android:exported="true"
             android:launchMode="singleTop"
+            android:resizeableActivity="true"
             android:windowSoftInputMode="adjustResize">
+            <!-- Quest (Horizon OS) opens a 2D panel at this size; phones ignore it -->
+            <layout
+                android:defaultWidth="1024dp"
+                android:defaultHeight="720dp"
+                android:minWidth="400dp"
+                android:minHeight="400dp" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />

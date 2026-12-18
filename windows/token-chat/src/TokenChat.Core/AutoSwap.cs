@@ -64,14 +64,17 @@ public sealed class AutoSwap
         var accounts = (limits?["accounts"] as JsonArray)?.OfType<JsonObject>().ToList() ?? [];
         // re-arm: an account back under the bar has had its window reset
         foreach (var a in accounts)
-            if (Num(a, "five_hour_pct") < settings.Pct - RearmGap) { _fired.Remove(Str(a, "n")); _toldNoSpare.Remove(Str(a, "n")); }
+            if (Num(a, "five_hour_pct") < Line(a, settings) - RearmGap && Num(a, "seven_day_pct") < LimitSwap.Cap(a))
+            { _fired.Remove(Str(a, "n")); _toldNoSpare.Remove(Str(a, "n")); }
 
         if (!settings.On) return new(AutoSwapKind.None, Reason: "off");
         var active = accounts.FirstOrDefault(a => Num(a, "active") == 1);
         if (active is null) return new(AutoSwapKind.None, Reason: "no active account");
         var from = Str(active, "n");
         var pct = Math.Max(Num(active, "five_hour_pct"), livePct ?? 0);
-        if (pct < settings.Pct) return new(AutoSwapKind.None, from, Pct: pct, Reason: "under the threshold");
+        var cap = LimitSwap.Cap(active);
+        var weekOver = Num(active, "seven_day_pct") >= cap;
+        if (pct < Line(active, settings) && !weekOver) return new(AutoSwapKind.None, from, Pct: pct, Reason: "under the threshold");
         if (_fired.Contains(from)) return new(AutoSwapKind.None, from, Pct: pct, Reason: "already switched away this window");
         var last = lastSwitchAt > _attemptAt ? lastSwitchAt : _attemptAt;
         if (now - last < Cooldown) return new(AutoSwapKind.None, from, Pct: pct, Reason: "cooldown after a switch");
@@ -81,13 +84,18 @@ public sealed class AutoSwap
             return _toldNoSpare.Add(from)
                 ? new(AutoSwapKind.NoSpare, from, Pct: pct, Reason: $"no spare account with {MinRoomPct:0}% of its 5-hour window left")
                 : new(AutoSwapKind.None, from, Pct: pct, Reason: "no spare (told)");
-        if (working > 0 && !(pct >= ForcePct && turnEnded))
+        // a capped account is a hard ceiling: past it the switch takes at the next turn end, not when all tabs idle
+        var force = cap < 100 ? pct >= cap || weekOver : pct >= ForcePct;
+        if (working > 0 && !(force && turnEnded))
             return new(AutoSwapKind.Wait, from, to, pct, $"{working} tab{(working == 1 ? "" : "s")} working");
 
         _fired.Add(from);
         _attemptAt = now;
         return new(AutoSwapKind.Switch, from, to, pct, working > 0 ? $"forced at {pct:0}% with {working} working" : "all tabs between turns");
     }
+
+    /// <summary>The 5h switch line: the global setting, or the account's own cap when that is lower.</summary>
+    static double Line(JsonObject a, AutoSwapSettings s) => Math.Min(s.Pct, LimitSwap.Cap(a));
 
     /// <summary>The switch failed: the account may fire again once the cooldown has run.</summary>
     public void Failed(string from) => _fired.Remove(from);

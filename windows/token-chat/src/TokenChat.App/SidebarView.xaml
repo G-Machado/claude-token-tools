@@ -135,17 +135,17 @@
                                 <Style TargetType="Grid">
                                     <Setter Property="Opacity" Value="0.62"/>
                                     <Setter Property="Cursor" Value="Hand"/>
-                                    <Setter Property="ToolTip" Value="{Binding Email, StringFormat={}{0} - click to switch to it}"/>
+                                    <Setter Property="ToolTip" Value="{Binding Who, StringFormat={}{0} - click to switch to it}"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding Active}" Value="True">
                                             <Setter Property="Opacity" Value="1"/>
                                             <Setter Property="Cursor" Value="Arrow"/>
-                                            <Setter Property="ToolTip" Value="{Binding Email}"/>
+                                            <Setter Property="ToolTip" Value="{Binding Who}"/>
                                         </DataTrigger>
                                     </Style.Triggers>
                                 </Style>
                             </Grid.Style>
-                            <TextBlock Text="{Binding N}" Style="{StaticResource Fig}" FontSize="9.5" Foreground="{StaticResource Faint}"
+                            <TextBlock Text="{Binding Label}" Style="{StaticResource Fig}" FontSize="9.5" Foreground="{StaticResource Faint}"
                                        MinWidth="7" Margin="0,0,8,0"/>
                             <ContentControl Grid.Column="1" Content="{Binding FiveHour}" Focusable="False"/>
                             <ContentControl Grid.Column="2" Content="{Binding SevenDay}" Focusable="False"/>
