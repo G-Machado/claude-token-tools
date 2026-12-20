@@ -18,7 +18,8 @@ mkdir -p "$DEST"/bin "$DEST"/windows "$DEST"/commands "$DEST"/share "$DEST"/docs
 for f in "$SRC"/bin/*; do b=$(basename "$f"); case " $EXCL_BIN " in *" $b "*) ;; *) cp -p "$f" "$DEST/bin/";; esac; done
 for f in "$SRC"/windows/*; do [ -f "$f" ] || continue; b=$(basename "$f"); case " $EXCL_WIN " in *" $b "*) ;; *) cp -p "$f" "$DEST/windows/";; esac; done
 for c in $CMDS; do cp -p "$SRC/commands/$c.md" "$DEST/commands/"; done
-cp -p "$SRC"/share/* "$DEST/share/"
+# files only: the manager (share/manager-template) stays out - it needs TokenChat to open and close tabs
+for f in "$SRC"/share/*; do [ -f "$f" ] || continue; cp -p "$f" "$DEST/share/"; done
 for d in $DOCS; do cp -p "$SRC/docs/$d" "$DEST/docs/"; done
 for f in "$SRC"/docs/workflow-kit/level-[0-3]*.md "$SRC"/docs/workflow-kit/README.md; do cp -p "$f" "$DEST/docs/workflow-kit/"; done
 cp -p "$SRC"/install.sh "$SRC"/uninstall.sh "$SRC"/LICENSE "$SRC"/VERSION "$DEST/"

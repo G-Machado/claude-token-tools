@@ -12,16 +12,24 @@
 #   ./install.sh --link     symlink instead of copy (edit in the repo, live)
 #   ./install.sh --no-cmds  skip the slash commands (/park, /unpark, /handoff, ...)
 #   ./install.sh --dry-run  say what would happen, change nothing
+#   ./install.sh --no-manager   skip creating the manager folder (see below)
+#   ./install.sh --no-shortcut  skip the Desktop shortcut
+#
+# The manager (~/Documents/ClaudeProjects/ManagerInstance) is created from
+# share/manager-template only when that folder does not exist yet; an existing
+# one is never touched. It becomes its own git repo (no remote): your memory.
 set -u
 SRC="$(cd "$(dirname "$0")" && pwd)"
 DEST="$HOME/.claude"
-MODE=copy; CMDS=1; DRY=0
+MODE=copy; CMDS=1; DRY=0; MGR=1; SHORTCUT=1
 for a in "$@"; do
   case "$a" in
     --link)    MODE=link ;;
     --no-cmds) CMDS=0 ;;
     --dry-run) DRY=1 ;;
-    -h|--help) sed -n '2,12p' "$0"; exit 0 ;;
+    --no-manager)  MGR=0 ;;
+    --no-shortcut) SHORTCUT=0 ;;
+    -h|--help) sed -n '2,20p' "$0"; exit 0 ;;
     *) echo "unknown option: $a" >&2; exit 2 ;;
   esac
 done
@@ -52,7 +60,8 @@ echo "windows -> $DEST"
 for f in "$SRC"/windows/*; do [ -f "$f" ] || continue; place "$f" "$DEST/$(basename "$f")"; done
 
 echo "share   -> $DEST"
-for f in "$SRC"/share/*; do place "$f" "$DEST/$(basename "$f")"; done
+# files only: share/manager-template is the manager's seed, placed below
+for f in "$SRC"/share/*; do [ -f "$f" ] || continue; place "$f" "$DEST/$(basename "$f")"; done
 
 if [ "$CMDS" = 1 ]; then
   echo "commands -> $DEST/commands"
@@ -69,12 +78,46 @@ if [ "$DRY" = 0 ]; then
   echo "source  -> $DEST/token-tools-src"
 fi
 
+# The manager: one session above every project (board, atlas, dispatch). It
+# lives outside ~/.claude because it is the user's own memory repo: /ingest and
+# /wrap commit there. Seeded once from the template, never overwritten, so a
+# re-install or a widget update leaves an existing manager exactly as it is.
+MI="$HOME/Documents/ClaudeProjects/ManagerInstance"
+if [ "$MGR" = 0 ]; then
+  echo "manager -> skipped (--no-manager)"
+elif [ -e "$MI" ]; then
+  echo "manager -> kept (exists): $MI"
+elif [ "$DRY" = 1 ]; then
+  echo "manager -> would create $MI (git init + first commit)"
+else
+  mkdir -p "$(dirname "$MI")" && cp -R "$SRC/share/manager-template" "$MI" && echo "manager -> created $MI"
+  if [ -d "$MI" ]; then
+    # ATLAS.md is imported by the manager's CLAUDE.md: build it now so the first /manager loads it
+    py=$(command -v python || command -v python3 || true)
+    why=$([ -n "$py" ] && "$py" -I "$MI/tools/atlas_build.py" 2>&1 >/dev/null | tail -1 || echo "Python 3 not found")
+    if [ -s "$MI/ATLAS.md" ]; then echo "  atlas   built"
+    else  # placeholder so the @ATLAS.md import resolves; atlas_build replaces it once projects exist
+      printf '# Atlas (not built yet)\n\n%s\nRun `python -I tools/atlas_build.py` after your first parked checkpoint.\n' "$why" > "$MI/ATLAS.md"
+      echo "  atlas   placeholder ($why)"
+    fi
+    if command -v git >/dev/null 2>&1; then
+      ( cd "$MI" && git init -q && git add -A &&
+        git commit -q -m "Manager instance from claude-token-tools" ) 2>/dev/null \
+        && echo "  git     initialised, first commit made (no remote)" \
+        || echo "  git     initialised; first commit failed (set git user.name/user.email, then commit)" >&2
+    else
+      echo "  git     not found: the folder works, but /ingest and /wrap cannot commit" >&2
+    fi
+  fi
+fi
+
 # The desktop shortcut. The widget IS the interface - there is no terminal pane
 # to fall back on any more - so an install that stops before this one leaves
 # nothing to open, which is how a fresh clone used to end up looking like a
 # different program. A .lnk is a COM object rather than a file, so this is the
 # one step that has to go through PowerShell.
-case "$(uname -s)" in
+case "$([ "$SHORTCUT" = 1 ] && uname -s || echo off)" in
+  off) echo "shortcut -> skipped (--no-shortcut)" ;;
   MINGW*|MSYS*|CYGWIN*)
     echo "shortcut -> Desktop"
     winpath() { cygpath -w "$1" 2>/dev/null || printf '%s' "$1"; }

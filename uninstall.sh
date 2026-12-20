@@ -21,7 +21,7 @@ done
 # data sits beside them in ~/.claude and is not named here at all.
 for d in bin windows share; do
   for f in "$SRC/$d"/*; do
-    [ -e "$f" ] || continue
+    [ -f "$f" ] || continue   # files only: share/manager-template is not installed into ~/.claude
     t="$DEST/$(basename "$f")"
     [ -e "$t" ] || [ -L "$t" ] || continue
     if [ "$DRY" = 1 ]; then echo "  would  remove $(basename "$t")"
@@ -52,3 +52,4 @@ echo "Still to do by hand: drop the statusLine and the two hooks from"
 echo "$DEST/settings.json, then restart Claude Code."
 echo "Data kept: token-history.csv, token-titles.tsv, token-nicks.tsv,"
 echo "            token-version.state, checkpoints/"
+if [ -e "$HOME/Documents/ClaudeProjects/ManagerInstance" ]; then echo "Manager kept (your memory repo): $HOME/Documents/ClaudeProjects/ManagerInstance"; fi

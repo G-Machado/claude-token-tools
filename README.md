@@ -105,6 +105,32 @@ right move at all.
 
 Per-cycle cost for the session you are in, in-conversation.
 
+### The manager — one session above every project
+
+`install.sh` creates `~/Documents/ClaudeProjects/ManagerInstance` from `share/manager-template/`
+**only if that folder does not exist yet**. An existing one is never touched, by a re-install, an
+update or `uninstall.sh`. It holds a task board (`tools/board.py`), a generated cross-project
+atlas (`tools/atlas_build.py`), project cards, debt and plans. The installer makes it its own git
+repo with a first commit and no remote. It is your memory, so `/ingest` and `/wrap` commit there.
+`--no-manager` skips it.
+
+Open a Claude Code session in that folder and type `/manager`. It answers cross-project questions,
+queues work as board tasks and dispatches them to project sessions, which follow
+`docs/WORKER.md`.
+
+Works with no extra setup: the board, the atlas, `/manager`, `/ingest` and `/wrap`. These
+abilities need extra setup and skip with a one-line message when it is missing:
+
+- **Opening and closing worker tabs** (`board.py dispatch`, `tools/close_session.py`): TokenChat
+  (`windows/token-chat`). Without it, `close_session.py` falls back to ending the process.
+- **Microsoft To Do** (`tools/todo.py`): register an Azure app, then
+  `python -I tools/todo.py set-client <id>` and `python -I tools/todo.py login`.
+- **Usage-window watch** (`tools/window.py`, `tools/wrap_watch.ps1`): cswap accounts writing
+  `~/.claude/.cswap-usage.json`. Schedule `wrap_watch.vbs` yourself in Task Scheduler.
+- **Local summaries of unparked sessions** (`tools/distill.py`): a local Ollama install.
+- **adb devices, rclone Drive remotes**: no manager tool uses them. Only your own project notes
+  might.
+
 ---
 
 ## Quick start
