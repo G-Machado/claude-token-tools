@@ -346,6 +346,7 @@ self_sids() {
 }
 
 hist_rows() {
+  [ -r "$HIST" ] || return 0   # fresh install: no history yet, nothing to stream
   if [ "$EXCL_SELF" = 1 ]; then
     awk -F, 'NR == FNR { skip[$1] = 1; next } !($2 in skip)' \
         <( { [ -s "$FSFORKS" ] && cut -d, -f1 "$FSFORKS"; self_sids; } 2>/dev/null ) "$HIST"
@@ -413,9 +414,10 @@ proj_rows() {
 # --stats did) counts the gap between the minimum and the median twice and
 # inflates the number roughly threefold.
 measure_constants() {
-  M_FLOOR=0; M_RD=0; M_CPS=0
+  # All eight before the early return: under set -u a fresh install with no
+  # history file otherwise dies on M_REM later and --json prints half a document.
+  M_FLOOR=0; M_RD=0; M_CPS=0; M_WPC=0; M_PROD=0; M_REM=0; M_HEAT=0; M_CHURN=0
   [ -r "$HIST" ] || return 0
-  M_WPC=0; M_PROD=0; M_REM=0; M_HEAT=0
   read -r M_FLOOR M_RD M_CPS M_WPC M_PROD M_REM M_HEAT M_CHURN <<< "$(awk -F, \
       -v gap="${TOKEN_CONTINUATION_GAP:-30}" -v rpc="$RPC" '
     function tomin(t,   a, d, h) {
@@ -552,7 +554,7 @@ CUT_K=$(cut_bar_k)
 # estimate charges cycle 1 for the window cycle 40 ended up with.
 measure_overall() {
   O_WPC=0; O_PROD=0; O_CTL=0; O_N=0; P_WPC=0; P_PROD=0; P_CTL=0; P_N=0
-  O_5H=0; O_7D=0; O_DAY=0; O_HELD=0; P_HELD=0; O_SHORT=0; P_SHORT=0
+  O_5H=0; O_7D=0; O_DAY=0; O_HELD=0; P_HELD=0; O_SHORT=0; P_SHORT=0; O_CHURN=0; P_CHURN=0
   [ -r "$HIST" ] || return 0
   read -r O_WPC O_PROD O_CTL O_N P_WPC P_PROD P_CTL P_N O_5H O_7D O_CHURN P_CHURN \
           O_HELD P_HELD O_SHORT P_SHORT O_DAY <<< "$(awk -F, \
