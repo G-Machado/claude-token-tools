@@ -262,6 +262,9 @@
                             <ColumnDefinition Width="3"/>
                             <ColumnDefinition/>
                         </Grid.ColumnDefinitions>
+                        <!-- tab_health says cold+blocked: it never acts on a message, so the whole row is tinted red -->
+                        <Border Grid.ColumnSpan="2" Background="{StaticResource Red}" Opacity="0.12" CornerRadius="4" IsHitTestVisible="False"
+                                Visibility="{Binding MustExit, Converter={StaticResource Shown}}"/>
                         <!-- the project's colour down the edge, as along the top of a tab -->
                         <Border x:Name="Edge" Background="{Binding ProjectBrush}" CornerRadius="1.5" Margin="0,1"/>
                         <!-- while it works: a bright band of the same colour eases up and down the dimmed edge -->
@@ -342,9 +345,20 @@
 
                             <!-- the manager's words for a worker tab (tabs.json): board task, its status, what it is doing; what
                                  it needs from you in yellow -->
-                            <TextBlock Text="{Binding TaskLine}" FontSize="11" Foreground="{StaticResource Dim}" Margin="16,2,0,0"
-                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding TaskLine}"
-                                       Visibility="{Binding HasTask, Converter={StaticResource Shown}}"/>
+                            <!-- tab health first (tab_health.py via tabs.json: state + cache minutes), then the task line -->
+                            <DockPanel Margin="16,2,0,0" Visibility="{Binding HasTaskOrHealth, Converter={StaticResource Shown}}">
+                                <Border DockPanel.Dock="Left" BorderBrush="{Binding HealthBrush}" BorderThickness="1" CornerRadius="3"
+                                        Padding="4,0" Margin="0,0,6,0" VerticalAlignment="Center"
+                                        ToolTip="tab health from tab_health.py; minutes count down since its last run, ? = over an hour old"
+                                        Visibility="{Binding HasHealth, Converter={StaticResource Shown}}">
+                                    <TextBlock Text="{Binding HealthLabel}" Foreground="{Binding HealthBrush}" FontSize="10" Style="{StaticResource Fig}"/>
+                                </Border>
+                                <TextBlock Text="{Binding TaskLine}" FontSize="11" Foreground="{StaticResource Dim}" VerticalAlignment="Center"
+                                           TextTrimming="CharacterEllipsis" ToolTip="{Binding TaskLine}"/>
+                            </DockPanel>
+                            <TextBlock Text="/exit this tab" FontSize="11" FontWeight="SemiBold" Foreground="{StaticResource Red}" Margin="16,1,0,0"
+                                       ToolTip="cold and blocked: it will not act on a message; move its work to a warm tab and close it"
+                                       Visibility="{Binding MustExit, Converter={StaticResource Shown}}"/>
                             <TextBlock FontSize="11" Foreground="{StaticResource Yellow}" Margin="16,1,0,0" TextWrapping="Wrap" MaxHeight="44"
                                        TextTrimming="CharacterEllipsis" Visibility="{Binding HasNeeds, Converter={StaticResource Shown}}"><Run
                                        Text="needs you: "/><Run Text="{Binding NeedsUser, Mode=OneWay}"/></TextBlock>

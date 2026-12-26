@@ -1,6 +1,7 @@
 package dev.tokenchat.remote.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.ui.draw.clip
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -454,6 +455,7 @@ private fun SessionRow(s: SideRow.Session, tab: TabInfo?, unread: Boolean, now: 
     val body: @Composable () -> Unit = {
         Row(
             Modifier.fillMaxWidth().height(IntrinsicSize.Min).background(MaterialTheme.colorScheme.background)
+                .background(if (s.exit) c.red.copy(alpha = .12f) else androidx.compose.ui.graphics.Color.Transparent)
                 .combinedClickable(enabled = openable, onClick = { s.tab?.let(act::open) }, onLongClick = tab?.let { { act.menu(it) } })
                 .padding(start = (12 + s.depth * 16).dp, end = 16.dp).alpha(if (openable) 1f else 0.55f),
         ) {
@@ -474,8 +476,18 @@ private fun SessionRow(s: SideRow.Session, tab: TabInfo?, unread: Boolean, now: 
                     fontSize = 13.sp, maxLines = if (kind == RowText.Kind.Idle && unread) 2 else 1, overflow = TextOverflow.Ellipsis,
                     fontWeight = if (kind == RowText.Kind.Needs) FontWeight.SemiBold else FontWeight.Normal,
                     modifier = Modifier.padding(start = 20.dp, top = 3.dp))
-                s.task?.let { Text(it, color = c.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(start = 20.dp, top = 3.dp)) }
+                // tab health first (tab_health.py via tabs.json), then the task line; cold+blocked adds "/exit this tab"
+                if (s.healthLabel != null || s.task != null) Row(Modifier.padding(start = 20.dp, top = 3.dp), verticalAlignment = Alignment.CenterVertically) {
+                    s.healthLabel?.let {
+                        val hc = when (s.health) { "warm" -> c.green; "cold (small)" -> c.dim; "cold" -> c.orange; "blocked", "cold+blocked" -> c.red; else -> c.faint }
+                        Text(it, color = hc, fontSize = 11.sp, maxLines = 1,
+                            modifier = Modifier.border(1.dp, hc, RoundedCornerShape(4.dp)).padding(horizontal = 5.dp))
+                        Spacer(Modifier.width(6.dp))
+                    }
+                    s.task?.let { Text(it, color = c.dim, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis) }
+                }
+                if (s.exit) Text("/exit this tab", color = c.red, fontSize = 12.sp, fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier.padding(start = 20.dp, top = 2.dp))
                 s.needs?.let { Text("needs you: $it", color = c.yellow, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 2,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(start = 20.dp, top = 2.dp)) }
                 dev.tokenchat.remote.ui.components.FigureLine(s.row, s.master, s.delegate, Modifier.padding(start = 20.dp, top = 5.dp))

@@ -72,6 +72,20 @@ public sealed class SidebarItem(object key) : INotifyPropertyChanged
     public bool HasTask => TaskLine.Length > 0;
     public string NeedsUser => Worker?.NeedsUser ?? "";
     public bool HasNeeds => NeedsUser.Length > 0;
+    /// <summary>tab_health.py's state for this tab (via tabs.json), its cache minutes counted down: a chip at the start of
+    /// the task line. cold+blocked never acts on a message, so its row is tinted red with "/exit this tab".</summary>
+    public string HealthLabel => Worker?.Health?.Label ?? "";
+    public bool HasHealth => HealthLabel.Length > 0;
+    public bool MustExit => Worker?.Health?.MustExit == true;
+    public bool HasTaskOrHealth => HasTask || HasHealth;
+    public System.Windows.Media.Brush? HealthBrush => System.Windows.Application.Current?.TryFindResource(Worker?.Health?.State switch
+    {
+        "warm" => "Green",
+        "cold (small)" => "Dim",
+        "cold" => "Orange",
+        "blocked" or "cold+blocked" => "Red",
+        _ => "Faint",
+    }) as System.Windows.Media.Brush;
     /// <summary>The last row of a project group carries that project's queued board tasks (while its header's chip is
     /// open) and, with "done" on, today's finished ones: the organogram's rows under the tab card that owns the project.</summary>
     public IReadOnlyList<TaskRow> Tasks { get; private set; } = [];

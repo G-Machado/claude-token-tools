@@ -168,6 +168,9 @@ sealed interface SideRow {
         val master: Boolean = false, val delegate: String? = null,
         /** The manager's words for a worker tab (tabs.json): "task · status · doing", and what it needs from the user. */
         val task: String? = null, val needs: String? = null,
+        /** tab_health.py's state via tabs.json (warm | cold | cold (small) | blocked | cold+blocked | gone), its chip label
+         *  ("warm 42m", "?" when over an hour old), and [exit] = cold+blocked: it never acts on a message, the user closes it. */
+        val health: String? = null, val healthLabel: String? = null, val exit: Boolean = false,
     ) : SideRow
 
     companion object {
@@ -182,6 +185,7 @@ sealed interface SideRow {
                         it.str("ctxC"), it.str("spendC"), it.str("effortC"), it.str("clock"), it.str("clockC"), it.bool("parked"))
                 },
                 o.bool("master"), o.str("delegate"), o.str("task"), o.str("needs"),
+                o.str("health"), o.str("healthLabel"), o.bool("exit"),
             )
 
         private fun brief(o: JsonObject) = TaskBrief(o.str("id") ?: "", o.str("title") ?: "", o.str("state") ?: "")

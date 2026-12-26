@@ -528,6 +528,10 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
                 ["reported"] = it.Reported, ["children"] = it.HasChildren ? it.ChildLabel : null, ["unity"] = it.UnityRoot,
                 // the manager's words for a worker tab (tabs.json): board task · status · doing, and what it needs from you
                 ["task"] = it.HasTask ? it.TaskLine : null, ["needs"] = it.HasNeeds ? it.NeedsUser : null,
+                // tab_health.py's state via tabs.json ("warm" | "cold" | "cold (small)" | "blocked" | "cold+blocked" | "gone"),
+                // its label ("warm 42m", "?" when over an hour old) and whether the user should /exit it
+                ["health"] = it.Worker?.Health?.State, ["healthLabel"] = it.HasHealth ? it.HealthLabel : null,
+                ["exit"] = it.MustExit ? true : null,
             };
             if (it.Row is { } r)
                 o["row"] = new JsonObject
@@ -579,6 +583,8 @@ sealed class RemoteServer(ObservableCollection<SessionTab> tabs, Dispatcher ui)
             {
                 ["name"] = w.Name, ["project"] = w.Project, ["task"] = w.Task, ["doing"] = w.Doing, ["needs"] = w.NeedsUser,
                 ["state"] = w.State, ["status"] = w.Status, ["ctx"] = w.Ctx, ["tab"] = w.Tab is { } wt ? TabId(wt) : null,
+                ["health"] = w.Health?.State, ["healthLabel"] = w.Health?.Label, ["cacheLeft"] = w.Health?.CacheLeft,
+                ["exit"] = w.Health?.MustExit == true ? true : null,
             })]) : null,
             ["workersAge"] = t.HasWorkers ? t.WorkersAge : null,
             // the manager tab: the phone leaves it out of Sessions and shows these on its Manager item instead
